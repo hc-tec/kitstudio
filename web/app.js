@@ -1853,6 +1853,18 @@ function handleTaskCancelRequest(envelope, payload) {
     return;
   }
 
+  const existing = state.tasks.byId?.[taskId] ?? null;
+  if (!existing) {
+    postToKit(buildHostEnvelope("task.cancel.ack", { ok: false, taskId, status: "not_found" }, { replyTo }));
+    return;
+  }
+
+  const currentStatus = safeText(existing.status);
+  if (TASK_TERMINAL_STATUSES.has(currentStatus)) {
+    postToKit(buildHostEnvelope("task.cancel.ack", { ok: false, taskId, status: currentStatus }, { replyTo }));
+    return;
+  }
+
   upsertTask({
     taskId,
     status: "canceling",
