@@ -1,0 +1,44 @@
+# KitStudio Progress
+
+> 编码：UTF-8  
+> 创建时间：2026-03-30T00:00:00+08:00  
+> 更新时间：2026-03-30T00:00:00+08:00  
+> 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
+
+## 2026-03-30
+
+- 初始化仓库：`TODO/ime-research/repos/kit-studio/`
+- Phase 0 原型可运行：
+  - server：`src/server.mjs`
+  - devtools：`web/index.html` + `web/app.js` + `web/styles.css`
+  - 启动脚本：`scripts/dev.ps1`
+- UI 设计要求（流程约束）：
+  - KitStudio 的 UI/UX 设计与界面改动必须使用 `ui-ux-pro-max` Skill（已安装到 `$CODEX_HOME/skills/ui-ux-pro-max`，需重启 Codex 才会在技能列表中生效）。
+- 已验证能力（本地）：
+  - `GET /api/kits` 能列出 kits
+  - kit HTML 在 `__kitstudio=1` 时会注入 `FunctionKitHost` 桥接脚本
+  - devtools 侧可完成握手、同步 context/permissions/storage、生成候选并写回目标输入框
+- Phase 1 基础能力（可复现）：
+  - 会话导出/导入：工具栏「导出会话 / 导入会话」按钮
+  - Fixture/回放模式：
+    - 导入会话后，可用记录的 request→response 重建队列，响应并驱动 UI pending requests（replyTo 重写为当前 request messageId）
+    - 若队列耗尽，fallback 到“按 type 的最后一次 host→ui payload 模板响应”
+  - DevTools Panels：Inspector / Storage / Network / Files / Tasks（右侧 Tab 形态）
+  - Bridge Inspector：关键字过滤、方向过滤、仅错误筛选 + 线程折叠（按 `replyTo`）
+  - Envelope 校验：启动时加载 `message-envelope.schema.json`，并在日志中标记 invalid / error
+  - 关联信息：详情里提供 `messageId/replyTo` 的 request/response links
+  - Storage 面板：scope 隔离（`kit:<kitId>` / `global`）+ 可视化编辑 + `storage.sync` 主动推送
+  - Network 面板：实现 `network.fetch`（Node 代理 `/api/network/fetch`）+ 请求/响应详情 + 记录列表
+  - Files 面板：实现 `files.pick`（桌面文件选择）+ FileStore（`/api/files`）+ `bodyRef.fileId` 可用于上传
+  - Tasks 面板：实现 `task.update` / `tasks.sync.request` / `task.cancel`（可取消 `network.fetch`）
+  - Host Simulator 权限约束：对 `context/storage/network/input/panel/settings/ai` 等按 `grantedPermissions` 返回 `permission.denied`
+  - UI 质量修正（按 `ui-ux-pro-max`）：
+    - Accessibility：`role=tablist/tab/tabpanel`、可见 `:focus-visible`
+    - Interaction：Tab/列表选中态、hover/active、禁用态
+    - 信息层级：右侧多面板收敛为 tabs，减少滚动与信息噪音
+- 当前限制（刻意留空给 Phase 1/2）：
+  - `network.fetch` cancel 为 best-effort（会 abort devtools→server 请求；server 侧外部请求可能仍在进行）
+  - Runner 仍为 iframe（尚未升级 Electron）
+  - Remote Attach（真机/宿主推 envelopes 到 KitStudio）未实现
+
+下一步：见 `TODO.md` 的 Phase 1。

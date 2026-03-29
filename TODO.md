@@ -1,0 +1,56 @@
+# KitStudio TODO
+
+> 编码：UTF-8  
+> 创建时间：2026-03-30T00:00:00+08:00  
+> 更新时间：2026-03-30T00:00:00+08:00
+
+## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
+
+- [x] 初始化独立 git 仓库（不与主工程耦合）
+- [x] 本地 server 挂载 `function-kits/` 与 `function-kit-runtime-sdk/`
+- [x] Runner：iframe 加载 kit 的 `ui/app/index.html`
+- [x] 对 kit HTML 做桥接注入（`FunctionKitHost.postMessage` → `parent.postMessage`）
+- [x] Host Simulator（最小集）：
+  - [x] `bridge.ready` → `bridge.ready.ack`
+  - [x] `permissions.sync`（授予/撤销权限）
+  - [x] `context.request` → `context.sync`
+  - [x] `storage.get/set` → `storage.sync`
+  - [x] `candidates.regenerate` → `candidates.render`（本地 demo）
+  - [x] `candidate.insert/replace` → 写回“目标输入框” + `host.state.update`
+  - [x] `ai.request` → `ai.response`（本地 demo）
+  - [x] `panel.state.update` → `panel.state.ack`
+- [x] Bridge Inspector：展示 UI↔Host envelopes（时间线 + 详情）
+
+## Phase 1（可复现 + 可回放）
+
+- [x] Envelope schema 校验与错误提示（基于 `message-envelope.schema.json`）
+- [x] Session export/import：
+  - [x] 导出 `context/permissions/storage/envelopes`
+  - [x] 导入（恢复 context/permissions/storage/log 并打开对应 kit）
+  - [x] Fixture 模式（用导入会话的 host→ui payload 作为模板响应）
+  - [x] 回放（按导入会话的 `messageId/replyTo` 重建 request→response 队列，驱动 UI pending requests）
+- [x] Bridge Inspector 增强：
+  - [x] type 过滤 / 关键字搜索 / 方向过滤 / 仅错误
+  - [x] request/response 线程化折叠（按 `replyTo` 关联）
+- [x] Storage 面板（可视化编辑 + 作用域隔离：`kit:<kitId>` / `global`）
+- [x] Network/Files 的可控实现：
+  - [x] `network.fetch`：Node 代理 + 记录面板 + tasks
+  - [x] `files.pick`：桌面文件选择 + FileStore（`bodyRef.fileId`）
+- [x] Tasks 面板：
+  - [x] `task.update` / `tasks.sync` / `task.cancel` 可视化 + 可取消 `network.fetch`
+
+## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
+
+- [ ] Runner 升级为 Electron（更接近“微信开发者工具”形态）
+- [ ] Remote Attach：
+  - [ ] Android/Windows 宿主可把 envelopes 推到 KitStudio（WebSocket/HTTP）
+  - [ ] KitStudio 可作为“桥接抓包中心”
+- [ ] 安全模型补齐：
+  - [ ] 禁止远程导航、下载、弹窗、权限请求
+  - [ ] 可配置 allowlist（origin、能力、kitId）
+
+## 约定
+
+- “做成工具”优先于“做成框架”：每个 Phase 都必须可跑、可验收、可导出证据。
+- 所有 UI↔Host 通信只允许走 Host Bridge envelope，避免隐式通道导致不可观测。
+- **UI 设计强制要求**：所有 KitStudio 的 UI/UX 设计与界面改动，必须使用 `ui-ux-pro-max` Skill 的规则与检查清单；每次 UI 改动需在 `PROGRESS.md` 记录采用了哪些关键准则（Accessibility / 触达面积 / 信息层级 / 响应式等）。

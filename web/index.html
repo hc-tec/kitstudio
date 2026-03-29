@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KitStudio</title>
+    <link rel="stylesheet" href="/web/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <strong>KitStudio</strong>
+        <span class="muted">Function Kit / IME DevTools</span>
+      </div>
+      <div class="toolbar">
+        <label class="inline">
+          <span class="muted">Kit</span>
+          <select id="kitSelect"></select>
+        </label>
+        <button id="openKitButton" type="button">打开</button>
+        <button id="reloadKitButton" type="button" class="ghost">重载</button>
+        <button id="clearLogButton" type="button" class="ghost">清空日志</button>
+        <button id="exportSessionButton" type="button" class="ghost">导出会话</button>
+        <button id="importSessionButton" type="button" class="ghost">导入会话</button>
+        <input id="importSessionFile" type="file" accept="application/json" hidden />
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="pane pane--left">
+        <article class="card">
+          <h2>Session</h2>
+          <div class="kv">
+            <div class="k">channel</div>
+            <div class="v" id="sessionChannel">-</div>
+            <div class="k">kitId</div>
+            <div class="v" id="sessionKitId">-</div>
+            <div class="k">surface</div>
+            <div class="v" id="sessionSurface">-</div>
+            <div class="k">sessionId</div>
+            <div class="v" id="sessionId">-</div>
+          </div>
+          <div class="row row--tight">
+            <label class="inline inline--checkbox">
+              <input id="fixtureModeCheckbox" type="checkbox" disabled />
+              <span class="muted">Fixture 模式（使用导入会话响应）</span>
+            </label>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Permissions</h2>
+          <div class="row">
+            <button id="grantAllButton" type="button" class="ghost">全选</button>
+            <button id="revokeAllButton" type="button" class="ghost">全不选</button>
+            <button id="syncPermissionsButton" type="button">同步</button>
+          </div>
+          <div id="permissionsList" class="checklist"></div>
+        </article>
+
+        <article class="card">
+          <h2>Context</h2>
+          <div class="row">
+            <button id="syncContextButton" type="button">context.sync</button>
+            <button id="resetContextButton" type="button" class="ghost">重置</button>
+          </div>
+          <textarea id="contextEditor" spellcheck="false"></textarea>
+          <div class="hint">提示：这里编辑的是宿主侧 context 快照（JSON）。</div>
+        </article>
+
+        <article class="card">
+          <h2>Target Input</h2>
+          <textarea id="targetInput" placeholder="这里模拟目标输入框（candidate.insert/replace 会写到这里）"></textarea>
+        </article>
+      </section>
+
+      <section class="pane pane--center">
+        <div class="frame-header">
+          <span class="muted">Kit Runner</span>
+          <span class="muted" id="frameUrl">-</span>
+        </div>
+        <iframe id="kitFrame" title="kit" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+      </section>
+
+      <section class="pane pane--right">
+        <article class="card card--log">
+          <div class="card-header">
+            <div class="card-title">
+              <h2>DevTools</h2>
+              <div class="muted">Inspector / Storage / Network / Files / Tasks</div>
+            </div>
+            <div class="tabs" role="tablist" aria-label="KitStudio DevTools Panels">
+              <button id="tab-inspector" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-inspector" data-panel="inspector">Inspector</button>
+              <button id="tab-storage" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-storage" data-panel="storage">Storage</button>
+              <button id="tab-network" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-network" data-panel="network">Network</button>
+              <button id="tab-files" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-files" data-panel="files">Files</button>
+              <button id="tab-tasks" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-tasks" data-panel="tasks">Tasks</button>
+            </div>
+          </div>
+
+          <div id="panel-inspector" class="panel" role="tabpanel" aria-labelledby="tab-inspector" data-panel="inspector">
+            <div class="row row--tight">
+              <label class="inline filter">
+                <span class="muted">Filter</span>
+                <input id="logFilterInput" type="search" placeholder="type / keyword" aria-label="Bridge log filter" />
+              </label>
+              <label class="inline inline--checkbox">
+                <input id="showUiToHostCheckbox" type="checkbox" checked />
+                <span class="muted">ui→host</span>
+              </label>
+              <label class="inline inline--checkbox">
+                <input id="showHostToUiCheckbox" type="checkbox" checked />
+                <span class="muted">host→ui</span>
+              </label>
+              <label class="inline inline--checkbox">
+                <input id="onlyErrorsCheckbox" type="checkbox" />
+                <span class="muted">仅错误</span>
+              </label>
+              <label class="inline inline--checkbox">
+                <input id="threadByReplyToCheckbox" type="checkbox" />
+                <span class="muted">线程</span>
+              </label>
+            </div>
+            <div class="log">
+              <div class="log-list" id="logList"></div>
+              <pre class="log-details" id="logDetails">{}</pre>
+            </div>
+          </div>
+
+          <div id="panel-storage" class="panel" role="tabpanel" aria-labelledby="tab-storage" data-panel="storage" hidden>
+            <div class="row row--tight">
+              <label class="inline">
+                <span class="muted">Scope</span>
+                <select id="storageScopeSelect"></select>
+              </label>
+              <label class="inline filter">
+                <span class="muted">Key</span>
+                <input id="storageFilterInput" type="search" placeholder="filter keys" aria-label="Storage key filter" />
+              </label>
+              <button id="storagePushSyncButton" type="button">storage.sync</button>
+            </div>
+            <div class="row row--tight">
+              <input id="storageNewKeyInput" type="text" placeholder="new key" aria-label="New storage key" />
+              <button id="storageCreateKeyButton" type="button" class="ghost">创建</button>
+              <button id="storageDeleteKeyButton" type="button" class="ghost" disabled>删除</button>
+            </div>
+
+            <div class="storage">
+              <div class="storage-list" id="storageKeyList" role="listbox" aria-label="Storage keys"></div>
+              <div class="storage-editor">
+                <div class="row row--tight storage-meta">
+                  <div class="muted">Selected</div>
+                  <div id="storageSelectedKey" class="mono">-</div>
+                </div>
+                <textarea id="storageValueEditor" spellcheck="false" placeholder="Select a key to edit JSON value"></textarea>
+                <div class="row row--tight">
+                  <button id="storageSaveValueButton" type="button" disabled>保存</button>
+                  <button id="storageResetValueButton" type="button" class="ghost" disabled>还原</button>
+                </div>
+                <div id="storageEditorHint" class="hint">提示：Storage scope 默认按 kitId 隔离；你也可以切到 global 共享空间。</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-network" class="panel" role="tabpanel" aria-labelledby="tab-network" data-panel="network" hidden>
+            <div class="row row--tight">
+              <button id="networkClearButton" type="button" class="ghost">清空</button>
+              <div class="muted">基于 Host Simulator 的 `network.fetch` 代理结果</div>
+            </div>
+            <div class="network">
+              <div class="network-list" id="networkList" role="listbox" aria-label="Network requests"></div>
+              <pre class="network-details" id="networkDetails">{}</pre>
+            </div>
+          </div>
+
+          <div id="panel-files" class="panel" role="tabpanel" aria-labelledby="tab-files" data-panel="files" hidden>
+            <div class="row row--tight">
+              <button id="filesRefreshButton" type="button">刷新</button>
+              <button id="filesUploadButton" type="button" class="ghost">上传到 FileStore</button>
+              <div class="muted">供 `files.pick` / `network.fetch bodyRef` 使用</div>
+            </div>
+            <div class="files">
+              <div class="files-list" id="filesList" role="listbox" aria-label="Stored files"></div>
+              <pre class="files-details" id="filesDetails">{}</pre>
+            </div>
+          </div>
+
+          <div id="panel-tasks" class="panel" role="tabpanel" aria-labelledby="tab-tasks" data-panel="tasks" hidden>
+            <div class="row row--tight">
+              <button id="tasksSyncButton" type="button">tasks.sync</button>
+              <button id="tasksClearButton" type="button" class="ghost">清空</button>
+              <div class="muted">Host Simulator 生成的 task.update</div>
+            </div>
+            <div class="tasks">
+              <div class="tasks-list" id="tasksList" role="listbox" aria-label="Tasks"></div>
+              <pre class="tasks-details" id="tasksDetails">{}</pre>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <dialog id="actionDialog" class="dialog" aria-labelledby="actionDialogTitle">
+      <form method="dialog" class="dialog-inner">
+        <h3 id="actionDialogTitle">Action</h3>
+        <div id="actionDialogBody" class="dialog-body"></div>
+        <div class="dialog-actions">
+          <button id="actionDialogCancel" type="submit" value="cancel" class="ghost">取消</button>
+          <button id="actionDialogConfirm" type="submit" value="ok">继续</button>
+        </div>
+      </form>
+    </dialog>
+    <input id="hostFilesInput" type="file" hidden />
+
+    <script type="module" src="/web/app.js"></script>
+  </body>
+</html>

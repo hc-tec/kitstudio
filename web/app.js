@@ -1,0 +1,2403 @@
+const elements = {
+  kitSelect: document.getElementById("kitSelect"),
+  openKitButton: document.getElementById("openKitButton"),
+  reloadKitButton: document.getElementById("reloadKitButton"),
+  clearLogButton: document.getElementById("clearLogButton"),
+  exportSessionButton: document.getElementById("exportSessionButton"),
+  importSessionButton: document.getElementById("importSessionButton"),
+  importSessionFile: document.getElementById("importSessionFile"),
+  kitFrame: document.getElementById("kitFrame"),
+  frameUrl: document.getElementById("frameUrl"),
+  sessionChannel: document.getElementById("sessionChannel"),
+  sessionKitId: document.getElementById("sessionKitId"),
+  sessionSurface: document.getElementById("sessionSurface"),
+  sessionId: document.getElementById("sessionId"),
+  fixtureModeCheckbox: document.getElementById("fixtureModeCheckbox"),
+  permissionsList: document.getElementById("permissionsList"),
+  grantAllButton: document.getElementById("grantAllButton"),
+  revokeAllButton: document.getElementById("revokeAllButton"),
+  syncPermissionsButton: document.getElementById("syncPermissionsButton"),
+  contextEditor: document.getElementById("contextEditor"),
+  syncContextButton: document.getElementById("syncContextButton"),
+  resetContextButton: document.getElementById("resetContextButton"),
+  targetInput: document.getElementById("targetInput"),
+  tabs: [...document.querySelectorAll(".tab[data-panel]")],
+  panels: [...document.querySelectorAll(".panel[data-panel]")],
+  logFilterInput: document.getElementById("logFilterInput"),
+  showUiToHostCheckbox: document.getElementById("showUiToHostCheckbox"),
+  showHostToUiCheckbox: document.getElementById("showHostToUiCheckbox"),
+  onlyErrorsCheckbox: document.getElementById("onlyErrorsCheckbox"),
+  threadByReplyToCheckbox: document.getElementById("threadByReplyToCheckbox"),
+  logList: document.getElementById("logList"),
+  logDetails: document.getElementById("logDetails"),
+  storageScopeSelect: document.getElementById("storageScopeSelect"),
+  storageFilterInput: document.getElementById("storageFilterInput"),
+  storagePushSyncButton: document.getElementById("storagePushSyncButton"),
+  storageNewKeyInput: document.getElementById("storageNewKeyInput"),
+  storageCreateKeyButton: document.getElementById("storageCreateKeyButton"),
+  storageDeleteKeyButton: document.getElementById("storageDeleteKeyButton"),
+  storageKeyList: document.getElementById("storageKeyList"),
+  storageSelectedKey: document.getElementById("storageSelectedKey"),
+  storageValueEditor: document.getElementById("storageValueEditor"),
+  storageSaveValueButton: document.getElementById("storageSaveValueButton"),
+  storageResetValueButton: document.getElementById("storageResetValueButton"),
+  storageEditorHint: document.getElementById("storageEditorHint"),
+  networkClearButton: document.getElementById("networkClearButton"),
+  networkList: document.getElementById("networkList"),
+  networkDetails: document.getElementById("networkDetails"),
+  filesRefreshButton: document.getElementById("filesRefreshButton"),
+  filesUploadButton: document.getElementById("filesUploadButton"),
+  filesList: document.getElementById("filesList"),
+  filesDetails: document.getElementById("filesDetails"),
+  tasksSyncButton: document.getElementById("tasksSyncButton"),
+  tasksClearButton: document.getElementById("tasksClearButton"),
+  tasksList: document.getElementById("tasksList"),
+  tasksDetails: document.getElementById("tasksDetails"),
+  actionDialog: document.getElementById("actionDialog"),
+  actionDialogTitle: document.getElementById("actionDialogTitle"),
+  actionDialogBody: document.getElementById("actionDialogBody"),
+  actionDialogCancel: document.getElementById("actionDialogCancel"),
+  actionDialogConfirm: document.getElementById("actionDialogConfirm"),
+  hostFilesInput: document.getElementById("hostFilesInput")
+};
+
+const PROTOCOL_VERSION = "1.0.0";
+const WRAPPER_KEY = "__kitstudioEnvelope";
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function nextId(prefix) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function safeJsonParse(raw, fallback = null) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function prettyJson(value) {
+  return JSON.stringify(value, null, 2);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function safeText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function defaultContext() {
+  return {
+    sourceMessage: "对方刚刚说：这周先把第一版方案整理出来，晚上我再看。",
+    conversationSummary: "当前对话目标是把第一版方案收口并给出今晚同步的时间边界。",
+    personaChips: ["工作沟通", "简洁", "不强承诺", "可直接发送"],
+    sourcePackage: "kitstudio.simulator"
+  };
+}
+
+function kitStorageScopeKey(kitId) {
+  const resolvedKitId = safeText(kitId);
+  return resolvedKitId ? `kit:${resolvedKitId}` : "kit:unknown";
+}
+
+function ensureStorageScope(scopeKey) {
+  const key = safeText(scopeKey) || "global";
+  if (!isPlainObject(state.storageScopes.byKey[key])) {
+    state.storageScopes.byKey[key] = {};
+  }
+  return state.storageScopes.byKey[key];
+}
+
+function getActiveStorageScopeKey() {
+  const key = safeText(state.storageScopes.activeKey);
+  return key || "global";
+}
+
+function getActiveStorage() {
+  return ensureStorageScope(getActiveStorageScopeKey());
+}
+
+const state = {
+  activePanel: "inspector",
+  channelId: null,
+  kitId: null,
+  surface: null,
+  sessionId: null,
+  requestedPermissions: [],
+  grantedPermissions: new Set(),
+  context: defaultContext(),
+  storageScopes: {
+    activeKey: "global",
+    byKey: {
+      global: {}
+    }
+  },
+  storageUi: {
+    keyQuery: "",
+    selectedKey: null,
+    editorDirty: false,
+    editorError: null
+  },
+  network: {
+    records: [],
+    selectedId: null
+  },
+  files: {
+    records: [],
+    selectedId: null
+  },
+  tasks: {
+    byId: {},
+    runningIds: [],
+    historyIds: [],
+    selectedId: null
+  },
+  pending: {
+    filePick: null
+  },
+  inFlight: {
+    networkByRequestId: {},
+    requestIdByTaskId: {}
+  },
+  fixture: {
+    loaded: false,
+    enabled: false,
+    payloadByType: {},
+    errorByType: {},
+    queueByRequestType: {}
+  },
+  log: [],
+  seed: 0,
+  selectedLogId: null,
+  inspector: {
+    query: "",
+    showUiToHost: true,
+    showHostToUi: true,
+    onlyErrors: false,
+    threaded: false,
+    expandedByRootId: {}
+  },
+  bridgeSchema: {
+    loaded: false,
+    versionConst: PROTOCOL_VERSION,
+    surfaceEnum: ["inline", "panel", "editor"],
+    sourceEnum: ["host-adapter", "function-kit-ui"],
+    targetEnum: ["host-adapter", "function-kit-ui"],
+    typeEnum: null
+  }
+};
+
+function setStatus() {
+  elements.sessionChannel.textContent = state.channelId || "-";
+  elements.sessionKitId.textContent = state.kitId || "-";
+  elements.sessionSurface.textContent = state.surface || "-";
+  elements.sessionId.textContent = state.sessionId || "-";
+}
+
+function setActivePanel(panel) {
+  const wanted = safeText(panel);
+  const knownPanels = new Set(elements.panels.map((node) => node.dataset.panel).filter(Boolean));
+  const next = knownPanels.has(wanted) ? wanted : "inspector";
+  state.activePanel = next;
+
+  elements.tabs.forEach((tab) => {
+    const selected = tab.dataset.panel === next;
+    tab.setAttribute("aria-selected", selected ? "true" : "false");
+  });
+
+  elements.panels.forEach((node) => {
+    node.hidden = node.dataset.panel !== next;
+  });
+}
+
+function formatTime(ms) {
+  try {
+    return new Date(ms).toLocaleTimeString();
+  } catch {
+    return "-";
+  }
+}
+
+function validateEnvelope(envelope, direction) {
+  const issues = [];
+  const schema = state.bridgeSchema;
+
+  if (!isPlainObject(envelope)) {
+    return ["envelope:not_object"];
+  }
+
+  if (envelope.version !== schema.versionConst) {
+    issues.push("version:invalid");
+  }
+  if (typeof envelope.messageId !== "string" || !envelope.messageId.trim()) {
+    issues.push("messageId:missing");
+  }
+  if (typeof envelope.timestamp !== "string" || !envelope.timestamp.trim()) {
+    issues.push("timestamp:missing");
+  }
+  if (typeof envelope.kitId !== "string" || !envelope.kitId.trim()) {
+    issues.push("kitId:missing");
+  }
+  if (typeof envelope.surface !== "string" || !schema.surfaceEnum.includes(envelope.surface)) {
+    issues.push("surface:invalid");
+  }
+  if (typeof envelope.source !== "string" || !schema.sourceEnum.includes(envelope.source)) {
+    issues.push("source:invalid");
+  }
+  if (typeof envelope.target !== "string" || !schema.targetEnum.includes(envelope.target)) {
+    issues.push("target:invalid");
+  }
+  if (typeof envelope.type !== "string" || !envelope.type.trim()) {
+    issues.push("type:missing");
+  } else if (Array.isArray(schema.typeEnum) && !schema.typeEnum.includes(envelope.type)) {
+    issues.push("type:unknown");
+  }
+  if (!("payload" in envelope) || !isPlainObject(envelope.payload)) {
+    issues.push("payload:invalid");
+  }
+  if ("replyTo" in envelope && (typeof envelope.replyTo !== "string" || !envelope.replyTo.trim())) {
+    issues.push("replyTo:invalid");
+  }
+
+  if (direction === "ui->host") {
+    if (envelope.source !== "function-kit-ui") {
+      issues.push("direction:source_mismatch");
+    }
+    if (envelope.target !== "host-adapter") {
+      issues.push("direction:target_mismatch");
+    }
+  } else if (direction === "host->ui") {
+    if (envelope.source !== "host-adapter") {
+      issues.push("direction:source_mismatch");
+    }
+    if (envelope.target !== "function-kit-ui") {
+      issues.push("direction:target_mismatch");
+    }
+  }
+
+  return issues;
+}
+
+function isErrorEnvelope(envelope, issues) {
+  if (issues && issues.length) {
+    return true;
+  }
+  const type = envelope?.type;
+  return type === "bridge.error" || type === "permission.denied";
+}
+
+function matchesInspectorFilters(record, issues) {
+  const filters = state.inspector;
+  if (!filters.showUiToHost && record.direction === "ui->host") {
+    return false;
+  }
+  if (!filters.showHostToUi && record.direction === "host->ui") {
+    return false;
+  }
+  if (filters.onlyErrors && !isErrorEnvelope(record.envelope, issues)) {
+    return false;
+  }
+
+  const query = (filters.query || "").trim().toLowerCase();
+  if (!query) {
+    return true;
+  }
+
+  const envelope = record.envelope || {};
+  const haystack = [
+    record.direction,
+    envelope.type,
+    envelope.messageId,
+    envelope.replyTo,
+    envelope.kitId,
+    envelope.surface
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  return haystack.includes(query);
+}
+
+function selectLogRecord(recordId) {
+  state.selectedLogId = recordId;
+  const record = state.log.find((item) => item.id === recordId) || null;
+  if (!record) {
+    elements.logDetails.textContent = "{}";
+    return;
+  }
+  const issues = validateEnvelope(record.envelope, record.direction);
+  const envelope = record.envelope && typeof record.envelope === "object" ? record.envelope : {};
+  const messageId = typeof envelope.messageId === "string" ? envelope.messageId : "";
+  const replyTo = typeof envelope.replyTo === "string" ? envelope.replyTo : "";
+
+  const links = {};
+  if (messageId) {
+    const responses = state.log
+      .filter((item) => item && isPlainObject(item.envelope) && item.envelope.replyTo === messageId)
+      .map((item) => ({
+        logId: item.id,
+        direction: item.direction,
+        at: item.at,
+        type: item.envelope?.type || "unknown",
+        messageId: item.envelope?.messageId || null,
+        replyTo: item.envelope?.replyTo || null
+      }));
+    if (responses.length) {
+      links.responses = responses;
+    }
+  }
+  if (replyTo) {
+    const request = state.log.find((item) => item && isPlainObject(item.envelope) && item.envelope.messageId === replyTo) || null;
+    if (request) {
+      links.request = {
+        logId: request.id,
+        direction: request.direction,
+        at: request.at,
+        type: request.envelope?.type || "unknown",
+        messageId: request.envelope?.messageId || null,
+        replyTo: request.envelope?.replyTo || null
+      };
+    }
+  }
+
+  elements.logDetails.textContent = prettyJson({
+    ...record,
+    validation: {
+      schemaLoaded: state.bridgeSchema.loaded,
+      ok: issues.length === 0,
+      issues
+    },
+    links
+  });
+  updateLogSelectionUi();
+}
+
+function buildLogListItem(record, issues, { isChild = false, hasChildren = false, expanded = false, rootMessageId = "" } = {}) {
+  const isError = isErrorEnvelope(record.envelope, issues);
+  const item = document.createElement("div");
+  item.className = [
+    "log-item",
+    isChild ? "log-item--child" : "",
+    issues.length ? "log-item--invalid" : "",
+    isError ? "log-item--error" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+  item.dataset.id = record.id;
+
+  const envelope = record.envelope || {};
+  const titleParts = [];
+  if (typeof envelope.messageId === "string" && envelope.messageId) {
+    titleParts.push(`messageId=${envelope.messageId}`);
+  }
+  if (typeof envelope.replyTo === "string" && envelope.replyTo) {
+    titleParts.push(`replyTo=${envelope.replyTo}`);
+  }
+  if (issues.length) {
+    titleParts.push(`issues=${issues.join(",")}`);
+  } else if (isError) {
+    titleParts.push("error=true");
+  }
+  item.title = titleParts.join(" | ");
+
+  const arrow = expanded ? "▾" : "▸";
+  const dirText = escapeHtml(record.direction);
+  const dirHtml = hasChildren
+    ? `<button class="thread-toggle" type="button" aria-label="Toggle thread">${arrow}</button><span class="dir-text">${dirText}</span>`
+    : isChild
+      ? `<span class="thread-branch">↳</span><span class="dir-text">${dirText}</span>`
+      : `<span class="dir-text">${dirText}</span>`;
+
+  item.innerHTML = `
+      <div class="dir">${dirHtml}</div>
+      <div class="type">${escapeHtml(record.envelope?.type || "unknown")}</div>
+      <div class="time">${escapeHtml(formatTime(record.at))}</div>
+    `;
+
+  item.addEventListener("click", () => selectLogRecord(record.id));
+
+  if (hasChildren && rootMessageId) {
+    const toggle = item.querySelector(".thread-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        state.inspector.expandedByRootId[rootMessageId] = !(state.inspector.expandedByRootId[rootMessageId] === true);
+        renderLogList();
+      });
+    }
+  }
+
+  return item;
+}
+
+function renderLogList({ preserveSelection = true } = {}) {
+  const selected = preserveSelection ? state.selectedLogId : null;
+
+  elements.logList.textContent = "";
+  const fragment = document.createDocumentFragment();
+
+  if (!state.inspector.threaded) {
+    state.log.forEach((record) => {
+      const issues = validateEnvelope(record.envelope, record.direction);
+      if (!matchesInspectorFilters(record, issues)) {
+        return;
+      }
+      fragment.appendChild(buildLogListItem(record, issues));
+    });
+  } else {
+    const requestMessageIds = new Set();
+    state.log.forEach((record) => {
+      if (record.direction !== "ui->host" || !isPlainObject(record.envelope)) {
+        return;
+      }
+      const messageId = safeText(record.envelope.messageId);
+      if (messageId) {
+        requestMessageIds.add(messageId);
+      }
+    });
+
+    const childrenByReplyTo = new Map();
+    state.log.forEach((record) => {
+      if (record.direction !== "host->ui" || !isPlainObject(record.envelope)) {
+        return;
+      }
+      const replyTo = safeText(record.envelope.replyTo);
+      if (!replyTo) {
+        return;
+      }
+      if (!childrenByReplyTo.has(replyTo)) {
+        childrenByReplyTo.set(replyTo, []);
+      }
+      childrenByReplyTo.get(replyTo).push(record);
+    });
+
+    if (selected) {
+      const selectedRecord = state.log.find((item) => item && item.id === selected) || null;
+      if (selectedRecord && isPlainObject(selectedRecord.envelope)) {
+        const rootId =
+          selectedRecord.direction === "ui->host"
+            ? safeText(selectedRecord.envelope.messageId)
+            : safeText(selectedRecord.envelope.replyTo);
+        if (rootId) {
+          state.inspector.expandedByRootId[rootId] = true;
+        }
+      }
+    }
+
+    const queryActive = Boolean(safeText(state.inspector.query));
+
+    state.log.forEach((record) => {
+      if (!record || !isPlainObject(record.envelope)) {
+        return;
+      }
+      const messageId = safeText(record.envelope.messageId);
+      const replyTo = safeText(record.envelope.replyTo);
+
+      const isChild = record.direction === "host->ui" && replyTo && requestMessageIds.has(replyTo);
+      if (isChild) {
+        return;
+      }
+
+      const issues = validateEnvelope(record.envelope, record.direction);
+      const rootMatches = matchesInspectorFilters(record, issues);
+
+      const children = record.direction === "ui->host" && messageId ? childrenByReplyTo.get(messageId) || [] : [];
+      const filteredChildren = children.filter((child) => {
+        const childIssues = validateEnvelope(child.envelope, child.direction);
+        return matchesInspectorFilters(child, childIssues);
+      });
+
+      const showRoot = rootMatches || filteredChildren.length > 0;
+      if (!showRoot) {
+        return;
+      }
+
+      const hasChildren = children.length > 0;
+      const expanded =
+        hasChildren &&
+        (state.inspector.expandedByRootId[messageId] === true || (queryActive && filteredChildren.length > 0));
+
+      fragment.appendChild(
+        buildLogListItem(record, issues, {
+          isChild: false,
+          hasChildren,
+          expanded,
+          rootMessageId: messageId
+        })
+      );
+
+      if (expanded) {
+        filteredChildren.forEach((child) => {
+          const childIssues = validateEnvelope(child.envelope, child.direction);
+          fragment.appendChild(buildLogListItem(child, childIssues, { isChild: true }));
+        });
+      }
+    });
+  }
+
+  elements.logList.appendChild(fragment);
+
+  if (selected) {
+    selectLogRecord(selected);
+  } else if (state.log.length === 0) {
+    elements.logDetails.textContent = "{}";
+  }
+
+  updateLogSelectionUi();
+}
+
+function updateLogSelectionUi() {
+  const selectedId = state.selectedLogId;
+  [...elements.logList.querySelectorAll(".log-item")].forEach((node) => {
+    node.classList.toggle("log-item--selected", Boolean(selectedId) && node.dataset.id === selectedId);
+  });
+}
+
+function logEnvelope(direction, envelope) {
+  const record = {
+    id: nextId("log"),
+    at: Date.now(),
+    direction,
+    envelope
+  };
+  state.log.push(record);
+  renderLogList();
+  updateLogSelectionUi();
+  elements.logList.scrollTop = elements.logList.scrollHeight;
+}
+
+function clearLog() {
+  state.log = [];
+  state.selectedLogId = null;
+  renderLogList({ preserveSelection: false });
+}
+
+function buildSessionSnapshot() {
+  return {
+    kind: "kitstudio.session",
+    version: 1,
+    exportedAt: nowIso(),
+    kitId: state.kitId,
+    surface: state.surface,
+    sessionId: state.sessionId,
+    context: state.context,
+    requestedPermissions: state.requestedPermissions,
+    grantedPermissions: Array.from(state.grantedPermissions),
+    storageScopeKey: getActiveStorageScopeKey(),
+    storageScopes: state.storageScopes.byKey,
+    storage: getActiveStorage(),
+    targetInput: elements.targetInput.value || "",
+    log: state.log
+  };
+}
+
+function formatFileTimestamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    String(date.getFullYear()) +
+    pad(date.getMonth() + 1) +
+    pad(date.getDate()) +
+    "-" +
+    pad(date.getHours()) +
+    pad(date.getMinutes()) +
+    pad(date.getSeconds())
+  );
+}
+
+function downloadJson(filename, data) {
+  const blob = new Blob([prettyJson(data)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function exportSession() {
+  const kitId = state.kitId || "unknown-kit";
+  const filename = `kitstudio-session-${kitId}-${formatFileTimestamp()}.json`;
+  downloadJson(filename, buildSessionSnapshot());
+}
+
+function normalizeImportedLog(log) {
+  if (!Array.isArray(log)) {
+    return [];
+  }
+  return log
+    .map((item) => {
+      if (!item || typeof item !== "object") {
+        return null;
+      }
+      const direction = item.direction === "ui->host" || item.direction === "host->ui" ? item.direction : "ui->host";
+      const at = Number.isFinite(item.at) ? item.at : Date.now();
+      const envelope = isPlainObject(item.envelope) ? item.envelope : item.envelope;
+      return {
+        id: typeof item.id === "string" && item.id ? item.id : nextId("log"),
+        at,
+        direction,
+        envelope
+      };
+    })
+    .filter(Boolean);
+}
+
+function cloneJson(value) {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return value;
+  }
+}
+
+function loadFixtureFromLog(logRecords) {
+  const payloadByType = {};
+  const errorByType = {};
+  const queueByRequestType = {};
+  const responseRecordsByReplyTo = new Map();
+
+  (Array.isArray(logRecords) ? logRecords : []).forEach((record) => {
+    if (!record || !isPlainObject(record.envelope)) {
+      return;
+    }
+    const envelope = record.envelope;
+    if (typeof envelope.type !== "string" || !envelope.type) {
+      return;
+    }
+
+    if (record.direction === "host->ui") {
+      if (isPlainObject(envelope.payload)) {
+        payloadByType[envelope.type] = envelope.payload;
+      }
+      if (isPlainObject(envelope.error)) {
+        errorByType[envelope.type] = envelope.error;
+      }
+      if (typeof envelope.replyTo === "string" && envelope.replyTo) {
+        if (!responseRecordsByReplyTo.has(envelope.replyTo)) {
+          responseRecordsByReplyTo.set(envelope.replyTo, []);
+        }
+        responseRecordsByReplyTo.get(envelope.replyTo).push(record);
+      }
+    }
+
+    if (record.direction === "ui->host") {
+      const requestType = envelope.type;
+      const requestMessageId = typeof envelope.messageId === "string" ? envelope.messageId : "";
+      if (!requestType || !requestMessageId) {
+        return;
+      }
+      const responses = responseRecordsByReplyTo.get(requestMessageId) || [];
+      if (!responses.length) {
+        return;
+      }
+
+      const responseTemplates = responses
+        .map((responseRecord) => responseRecord?.envelope)
+        .filter((responseEnvelope) => isPlainObject(responseEnvelope) && typeof responseEnvelope.type === "string")
+        .map((responseEnvelope) => ({
+          type: responseEnvelope.type,
+          payload: cloneJson(responseEnvelope.payload),
+          error: cloneJson(responseEnvelope.error)
+        }));
+
+      if (!responseTemplates.length) {
+        return;
+      }
+
+      if (!Array.isArray(queueByRequestType[requestType])) {
+        queueByRequestType[requestType] = [];
+      }
+      queueByRequestType[requestType].push(responseTemplates);
+    }
+  });
+
+  state.fixture.payloadByType = payloadByType;
+  state.fixture.errorByType = errorByType;
+  state.fixture.queueByRequestType = queueByRequestType;
+  state.fixture.loaded = Object.keys(payloadByType).length > 0;
+  elements.fixtureModeCheckbox.disabled = !state.fixture.loaded;
+  if (!state.fixture.loaded) {
+    state.fixture.enabled = false;
+    elements.fixtureModeCheckbox.checked = false;
+    return;
+  }
+
+  // Default to enabled after importing a fixture session.
+  state.fixture.enabled = true;
+  elements.fixtureModeCheckbox.checked = true;
+}
+
+function tryHandleWithFixture(envelope) {
+  if (!state.fixture.enabled) {
+    return false;
+  }
+  if (!envelope || typeof envelope !== "object") {
+    return false;
+  }
+
+  const requestType = typeof envelope.type === "string" ? envelope.type : "";
+  const replyTo = typeof envelope.messageId === "string" ? envelope.messageId : null;
+  if (!requestType || !replyTo) {
+    return false;
+  }
+
+  const queue = state.fixture.queueByRequestType?.[requestType];
+  if (Array.isArray(queue) && queue.length > 0) {
+    const templates = queue.shift();
+    if (Array.isArray(templates) && templates.length > 0) {
+      templates.forEach((template) => {
+        if (!template || typeof template.type !== "string") {
+          return;
+        }
+        const payload = isPlainObject(template.payload) ? template.payload : {};
+        postToKit(buildHostEnvelope(template.type, cloneJson(payload), { replyTo, error: cloneJson(template.error) }));
+      });
+      return true;
+    }
+  }
+
+  const fallbackResponseTypeMap = {
+    "candidates.regenerate": "candidates.render",
+    "ai.request": "ai.response",
+    "network.fetch": "network.fetch.result",
+    "files.pick": "files.pick.result",
+    "tasks.sync.request": "tasks.sync",
+    "task.cancel": "task.cancel.ack"
+  };
+  const responseType = fallbackResponseTypeMap[requestType];
+  if (!responseType) {
+    return false;
+  }
+
+  const payload = state.fixture.payloadByType[responseType];
+  if (!isPlainObject(payload)) {
+    return false;
+  }
+  const error = state.fixture.errorByType[responseType];
+  postToKit(buildHostEnvelope(responseType, cloneJson(payload), { replyTo, error: cloneJson(error) }));
+  return true;
+}
+
+async function importSessionFromFile(file) {
+  const text = await file.text();
+  const snapshot = safeJsonParse(text, null);
+  if (!snapshot || typeof snapshot !== "object") {
+    throw new Error("Invalid JSON session snapshot.");
+  }
+  if (snapshot.kind !== "kitstudio.session" || snapshot.version !== 1) {
+    throw new Error("Unsupported session snapshot format.");
+  }
+
+  if (isPlainObject(snapshot.context)) {
+    state.context = snapshot.context;
+    elements.contextEditor.value = prettyJson(state.context);
+  }
+
+  state.requestedPermissions = Array.isArray(snapshot.requestedPermissions) ? snapshot.requestedPermissions : [];
+  state.grantedPermissions = new Set(Array.isArray(snapshot.grantedPermissions) ? snapshot.grantedPermissions : []);
+  updatePermissionsUi();
+
+  const importedScopes = snapshot.storageScopes;
+  if (isPlainObject(importedScopes)) {
+    const nextByKey = {};
+    Object.entries(importedScopes).forEach(([key, value]) => {
+      if (typeof key !== "string") {
+        return;
+      }
+      if (!isPlainObject(value)) {
+        return;
+      }
+      nextByKey[key] = value;
+    });
+    state.storageScopes.byKey = nextByKey;
+  }
+
+  const fallbackStorage = isPlainObject(snapshot.storage) ? snapshot.storage : {};
+  const importedScopeKey =
+    safeText(snapshot.storageScopeKey) || (typeof snapshot.kitId === "string" ? kitStorageScopeKey(snapshot.kitId) : "");
+  state.storageScopes.activeKey = importedScopeKey || getActiveStorageScopeKey();
+  ensureStorageScope(state.storageScopes.activeKey);
+  if (!isPlainObject(importedScopes)) {
+    state.storageScopes.byKey[state.storageScopes.activeKey] = fallbackStorage;
+  }
+  state.storageUi.selectedKey = null;
+  state.storageUi.editorDirty = false;
+  state.storageUi.editorError = null;
+  renderStorageScopeOptions();
+  renderStoragePanel({ preserveSelection: false });
+  elements.targetInput.value = typeof snapshot.targetInput === "string" ? snapshot.targetInput : "";
+
+  state.log = normalizeImportedLog(snapshot.log);
+  state.selectedLogId = null;
+  renderLogList({ preserveSelection: false });
+  loadFixtureFromLog(state.log);
+
+  const kitId = typeof snapshot.kitId === "string" ? snapshot.kitId : "";
+  if (kitId) {
+    elements.kitSelect.value = kitId;
+    openKit(kitId, { resetPermissions: false, resetStorage: false, resetLog: false });
+  }
+}
+
+function buildHostEnvelope(type, payload = {}, extra = {}) {
+  return {
+    version: PROTOCOL_VERSION,
+    messageId: nextId("host"),
+    timestamp: nowIso(),
+    kitId: state.kitId || extra.kitId || "unknown-kit",
+    surface: state.surface || extra.surface || "panel",
+    source: "host-adapter",
+    target: "function-kit-ui",
+    type,
+    payload,
+    ...(extra.replyTo ? { replyTo: extra.replyTo } : {}),
+    ...(isPlainObject(extra.error) ? { error: extra.error } : {})
+  };
+}
+
+function postToKit(envelope) {
+  if (!state.channelId || !elements.kitFrame.contentWindow) {
+    return;
+  }
+  const wrapped = { channelId: state.channelId, [WRAPPER_KEY]: envelope };
+  elements.kitFrame.contentWindow.postMessage(wrapped, window.location.origin);
+  logEnvelope("host->ui", envelope);
+}
+
+function updatePermissionsUi() {
+  elements.permissionsList.textContent = "";
+  const perms = Array.isArray(state.requestedPermissions) ? state.requestedPermissions : [];
+
+  if (!perms.length) {
+    const empty = document.createElement("div");
+    empty.className = "muted";
+    empty.textContent = "等待 bridge.ready 提供 requestedPermissions";
+    elements.permissionsList.appendChild(empty);
+    return;
+  }
+
+  perms.forEach((permission) => {
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = state.grantedPermissions.has(permission);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        state.grantedPermissions.add(permission);
+      } else {
+        state.grantedPermissions.delete(permission);
+      }
+    });
+    const text = document.createElement("span");
+    text.textContent = permission;
+    label.append(checkbox, text);
+    elements.permissionsList.appendChild(label);
+  });
+}
+
+function syncPermissions() {
+  postToKit(
+    buildHostEnvelope("permissions.sync", {
+      grantedPermissions: Array.from(state.grantedPermissions)
+    })
+  );
+}
+
+function syncContext(replyTo) {
+  postToKit(buildHostEnvelope("context.sync", { context: state.context }, replyTo ? { replyTo } : {}));
+}
+
+function renderStorageScopeOptions() {
+  if (!elements.storageScopeSelect) {
+    return;
+  }
+
+  const kitScope = kitStorageScopeKey(state.kitId);
+  const known = Object.keys(state.storageScopes.byKey || {}).filter(Boolean);
+  const ordered = [];
+
+  [kitScope, "global"].forEach((key) => {
+    if (!ordered.includes(key)) {
+      ordered.push(key);
+    }
+  });
+
+  known
+    .sort()
+    .filter((key) => !ordered.includes(key))
+    .forEach((key) => ordered.push(key));
+
+  elements.storageScopeSelect.textContent = "";
+  ordered.forEach((key) => {
+    const option = document.createElement("option");
+    option.value = key;
+    if (key === "global") {
+      option.textContent = "global";
+    } else if (key === kitScope) {
+      option.textContent = `${kitScope}（默认）`;
+    } else {
+      option.textContent = key;
+    }
+    elements.storageScopeSelect.appendChild(option);
+  });
+
+  const active = getActiveStorageScopeKey();
+  if (ordered.includes(active)) {
+    elements.storageScopeSelect.value = active;
+  } else if (ordered.length) {
+    state.storageScopes.activeKey = ordered[0];
+    elements.storageScopeSelect.value = ordered[0];
+    ensureStorageScope(ordered[0]);
+  }
+}
+
+function setActiveStorageScope(scopeKey, { preserveSelection = false } = {}) {
+  const key = safeText(scopeKey) || "global";
+  state.storageScopes.activeKey = key;
+  ensureStorageScope(key);
+  if (!preserveSelection) {
+    state.storageUi.selectedKey = null;
+    state.storageUi.editorDirty = false;
+    state.storageUi.editorError = null;
+  }
+  renderStorageScopeOptions();
+  renderStoragePanel({ preserveSelection });
+}
+
+function updateStorageEditorButtons() {
+  const selectedKey = safeText(state.storageUi.selectedKey);
+  const hasSelection = Boolean(selectedKey);
+  const dirty = state.storageUi.editorDirty === true;
+  elements.storageSaveValueButton.disabled = !(hasSelection && dirty);
+  elements.storageResetValueButton.disabled = !(hasSelection && dirty);
+  elements.storageDeleteKeyButton.disabled = !hasSelection;
+}
+
+function selectStorageKey(key) {
+  const storage = getActiveStorage();
+  const resolvedKey = safeText(key);
+  if (!resolvedKey || !(resolvedKey in storage)) {
+    state.storageUi.selectedKey = null;
+    state.storageUi.editorDirty = false;
+    state.storageUi.editorError = null;
+    elements.storageSelectedKey.textContent = "-";
+    elements.storageValueEditor.value = "";
+    updateStorageEditorButtons();
+    renderStoragePanel();
+    return;
+  }
+
+  state.storageUi.selectedKey = resolvedKey;
+  state.storageUi.editorDirty = false;
+  state.storageUi.editorError = null;
+  elements.storageSelectedKey.textContent = resolvedKey;
+  elements.storageValueEditor.value = prettyJson(storage[resolvedKey]);
+  elements.storageEditorHint.textContent = "提示：编辑 JSON 值后点「保存」，或点「storage.sync」主动推送到 kit。";
+  updateStorageEditorButtons();
+  renderStoragePanel();
+}
+
+function pushStorageSyncToKit() {
+  postToKit(buildHostEnvelope("storage.sync", { values: getActiveStorage() }));
+}
+
+function renderStoragePanel({ preserveSelection = true } = {}) {
+  if (!elements.storageKeyList) {
+    return;
+  }
+
+  const query = safeText(state.storageUi.keyQuery).toLowerCase();
+  const storage = getActiveStorage();
+  const keys = Object.keys(storage)
+    .sort()
+    .filter((key) => {
+      if (!query) {
+        return true;
+      }
+      return key.toLowerCase().includes(query);
+    });
+
+  const selected = preserveSelection ? safeText(state.storageUi.selectedKey) : "";
+
+  elements.storageKeyList.textContent = "";
+  const fragment = document.createDocumentFragment();
+  keys.forEach((key) => {
+    const value = storage[key];
+    const type = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+    const item = document.createElement("div");
+    item.className = ["storage-item", selected === key ? "storage-item--selected" : ""].filter(Boolean).join(" ");
+    item.dataset.key = key;
+    item.innerHTML = `
+      <div class="key">${escapeHtml(key)}</div>
+      <div class="meta">${escapeHtml(type)}</div>
+    `;
+    item.addEventListener("click", () => selectStorageKey(key));
+    fragment.appendChild(item);
+  });
+  elements.storageKeyList.appendChild(fragment);
+
+  const activeSelected = safeText(state.storageUi.selectedKey);
+  if (!preserveSelection) {
+    elements.storageSelectedKey.textContent = activeSelected || "-";
+    elements.storageValueEditor.value = activeSelected ? prettyJson(storage[activeSelected]) : "";
+  } else if (activeSelected && !state.storageUi.editorDirty) {
+    elements.storageSelectedKey.textContent = activeSelected;
+    elements.storageValueEditor.value = prettyJson(storage[activeSelected]);
+  }
+
+  if (!activeSelected || !(activeSelected in storage)) {
+    state.storageUi.selectedKey = null;
+    state.storageUi.editorDirty = false;
+    elements.storageSelectedKey.textContent = "-";
+  }
+
+  updateStorageEditorButtons();
+}
+
+function createStorageKeyFromInput() {
+  const key = safeText(elements.storageNewKeyInput.value);
+  if (!key) {
+    elements.storageNewKeyInput.focus();
+    return;
+  }
+
+  const storage = getActiveStorage();
+  if (Object.prototype.hasOwnProperty.call(storage, key)) {
+    alert(`Key already exists: ${key}`);
+    return;
+  }
+
+  const scopeKey = getActiveStorageScopeKey();
+  state.storageScopes.byKey[scopeKey] = { ...storage, [key]: null };
+  elements.storageNewKeyInput.value = "";
+  renderStoragePanel({ preserveSelection: false });
+  selectStorageKey(key);
+  pushStorageSyncToKit();
+}
+
+function resetSelectedStorageValue() {
+  const key = safeText(state.storageUi.selectedKey);
+  if (!key) {
+    return;
+  }
+  const storage = getActiveStorage();
+  elements.storageValueEditor.value = prettyJson(storage[key]);
+  state.storageUi.editorDirty = false;
+  state.storageUi.editorError = null;
+  updateStorageEditorButtons();
+}
+
+function parseJsonText(raw) {
+  try {
+    return { ok: true, value: JSON.parse(raw) };
+  } catch (error) {
+    return { ok: false, message: String(error?.message || error || "parse failed") };
+  }
+}
+
+function saveSelectedStorageValue() {
+  const key = safeText(state.storageUi.selectedKey);
+  if (!key) {
+    return;
+  }
+
+  const raw = elements.storageValueEditor.value;
+  const parsed = parseJsonText(raw);
+  if (!parsed.ok) {
+    state.storageUi.editorError = parsed.message;
+    elements.storageEditorHint.textContent = `错误：JSON 无效（${parsed.message}）`;
+    return;
+  }
+
+  const storage = getActiveStorage();
+  const scopeKey = getActiveStorageScopeKey();
+  state.storageScopes.byKey[scopeKey] = { ...storage, [key]: parsed.value };
+  state.storageUi.editorDirty = false;
+  state.storageUi.editorError = null;
+  elements.storageEditorHint.textContent = "已保存并推送 storage.sync。";
+  updateStorageEditorButtons();
+  renderStoragePanel();
+  pushStorageSyncToKit();
+}
+
+function deleteSelectedStorageKey() {
+  const key = safeText(state.storageUi.selectedKey);
+  if (!key) {
+    return;
+  }
+
+  if (!confirm(`Delete storage key: ${key} ?`)) {
+    return;
+  }
+
+  const storage = getActiveStorage();
+  const scopeKey = getActiveStorageScopeKey();
+  const next = { ...storage };
+  delete next[key];
+  state.storageScopes.byKey[scopeKey] = next;
+  state.storageUi.selectedKey = null;
+  state.storageUi.editorDirty = false;
+  state.storageUi.editorError = null;
+  elements.storageSelectedKey.textContent = "-";
+  elements.storageValueEditor.value = "";
+  elements.storageEditorHint.textContent = "已删除并推送 storage.sync。";
+  updateStorageEditorButtons();
+  renderStoragePanel({ preserveSelection: false });
+  pushStorageSyncToKit();
+}
+
+const TASK_RUNNING_STATUSES = new Set(["queued", "running", "canceling"]);
+const TASK_TERMINAL_STATUSES = new Set(["succeeded", "failed", "canceled"]);
+const MAX_TASK_HISTORY = 80;
+
+function normalizeTaskRecord(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const taskId = safeText(value.taskId);
+  if (!taskId) {
+    return null;
+  }
+  const seq = Number.isFinite(value.seq) ? value.seq : 0;
+  const status = safeText(value.status);
+  const kind = safeText(value.kind);
+  return {
+    ...value,
+    taskId,
+    seq,
+    status,
+    kind
+  };
+}
+
+function upsertTask(taskPatch, { emitToKit = true } = {}) {
+  const normalized = normalizeTaskRecord(taskPatch);
+  if (!normalized) {
+    return null;
+  }
+
+  const existing = state.tasks.byId[normalized.taskId] ?? null;
+  const nextSeq = normalized.seq > 0 ? normalized.seq : (existing?.seq ?? 0) + 1;
+  const now = nowIso();
+
+  const merged = {
+    ...(existing && typeof existing === "object" ? existing : {}),
+    ...normalized,
+    seq: nextSeq,
+    updatedAt: now,
+    createdAt: safeText(existing?.createdAt) || safeText(normalized.createdAt) || now
+  };
+
+  state.tasks.byId = { ...state.tasks.byId, [merged.taskId]: merged };
+
+  const status = safeText(merged.status);
+  let runningIds = Array.isArray(state.tasks.runningIds) ? state.tasks.runningIds.slice() : [];
+  let historyIds = Array.isArray(state.tasks.historyIds) ? state.tasks.historyIds.slice() : [];
+
+  const isRunning = TASK_RUNNING_STATUSES.has(status);
+  const isTerminal = TASK_TERMINAL_STATUSES.has(status);
+
+  if (isRunning) {
+    runningIds = [merged.taskId, ...runningIds.filter((id) => id !== merged.taskId)];
+    historyIds = historyIds.filter((id) => id !== merged.taskId);
+  } else if (isTerminal) {
+    runningIds = runningIds.filter((id) => id !== merged.taskId);
+    historyIds = [merged.taskId, ...historyIds.filter((id) => id !== merged.taskId)];
+    if (historyIds.length > MAX_TASK_HISTORY) {
+      historyIds = historyIds.slice(0, MAX_TASK_HISTORY);
+    }
+  } else {
+    runningIds = runningIds.filter((id) => id !== merged.taskId);
+  }
+
+  state.tasks.runningIds = runningIds;
+  state.tasks.historyIds = historyIds;
+
+  if (emitToKit) {
+    postToKit(buildHostEnvelope("task.update", { task: merged }));
+  }
+
+  renderTasksPanel();
+  return merged;
+}
+
+function createTask({ kind, status = "queued", cancellable = true, progress = null, relatedRequestId = null } = {}) {
+  const taskId = nextId("task");
+  return upsertTask(
+    {
+      taskId,
+      seq: 1,
+      kind: safeText(kind) || "task",
+      status: safeText(status) || "queued",
+      cancellable: Boolean(cancellable),
+      progress: progress && typeof progress === "object" ? progress : null,
+      relatedRequestId: safeText(relatedRequestId) || null,
+      createdAt: nowIso()
+    },
+    { emitToKit: true }
+  );
+}
+
+function buildTasksSyncPayload() {
+  const byId = state.tasks.byId || {};
+  const running = (Array.isArray(state.tasks.runningIds) ? state.tasks.runningIds : [])
+    .map((id) => byId[id])
+    .filter(Boolean);
+  const history = (Array.isArray(state.tasks.historyIds) ? state.tasks.historyIds : [])
+    .map((id) => byId[id])
+    .filter(Boolean);
+  return { running, history };
+}
+
+function renderTasksPanel() {
+  if (!elements.tasksList) {
+    return;
+  }
+
+  const byId = state.tasks.byId || {};
+  const ids = [...(Array.isArray(state.tasks.runningIds) ? state.tasks.runningIds : []), ...(Array.isArray(state.tasks.historyIds) ? state.tasks.historyIds : [])];
+  const selectedId = safeText(state.tasks.selectedId);
+
+  elements.tasksList.textContent = "";
+  const fragment = document.createDocumentFragment();
+  ids.forEach((taskId) => {
+    const task = byId[taskId];
+    if (!task) {
+      return;
+    }
+    const label = safeText(task.kind) || "task";
+    const meta = safeText(task.status) || "-";
+    const item = document.createElement("div");
+    item.className = ["tasks-item", selectedId === taskId ? "tasks-item--selected" : ""].filter(Boolean).join(" ");
+    item.dataset.id = taskId;
+    item.innerHTML = `
+      <div class="key">${escapeHtml(label)} · ${escapeHtml(taskId)}</div>
+      <div class="meta">${escapeHtml(meta)}</div>
+    `;
+    item.addEventListener("click", () => {
+      state.tasks.selectedId = taskId;
+      elements.tasksDetails.textContent = prettyJson(task);
+      renderTasksPanel();
+    });
+    fragment.appendChild(item);
+  });
+  elements.tasksList.appendChild(fragment);
+
+  if (!selectedId) {
+    elements.tasksDetails.textContent = "{}";
+  } else if (byId[selectedId]) {
+    elements.tasksDetails.textContent = prettyJson(byId[selectedId]);
+  } else {
+    state.tasks.selectedId = null;
+    elements.tasksDetails.textContent = "{}";
+  }
+}
+
+function renderNetworkPanel() {
+  if (!elements.networkList) {
+    return;
+  }
+
+  const selectedId = safeText(state.network.selectedId);
+  elements.networkList.textContent = "";
+  const fragment = document.createDocumentFragment();
+
+  state.network.records.forEach((record) => {
+    if (!record) {
+      return;
+    }
+    const id = safeText(record.id);
+    const item = document.createElement("div");
+    item.className = ["network-item", selectedId === id ? "network-item--selected" : ""].filter(Boolean).join(" ");
+    item.dataset.id = id;
+    item.innerHTML = `
+      <div class="key">${escapeHtml(record.method || "GET")} ${escapeHtml(record.url || "")}</div>
+      <div class="meta">${escapeHtml(record.statusText || record.status || "-")}</div>
+    `;
+    item.addEventListener("click", () => {
+      state.network.selectedId = id;
+      elements.networkDetails.textContent = prettyJson(record);
+      renderNetworkPanel();
+    });
+    fragment.appendChild(item);
+  });
+
+  elements.networkList.appendChild(fragment);
+  if (!selectedId) {
+    elements.networkDetails.textContent = "{}";
+  }
+}
+
+async function refreshFilesFromServer() {
+  const resp = await fetch("/api/files", { cache: "no-store" });
+  const data = await resp.json();
+  const files = Array.isArray(data.files) ? data.files : [];
+  state.files.records = files;
+  renderFilesPanel();
+}
+
+function renderFilesPanel() {
+  if (!elements.filesList) {
+    return;
+  }
+
+  const selectedId = safeText(state.files.selectedId);
+  elements.filesList.textContent = "";
+  const fragment = document.createDocumentFragment();
+
+  state.files.records.forEach((file) => {
+    if (!file || typeof file !== "object") {
+      return;
+    }
+    const fileId = safeText(file.fileId);
+    if (!fileId) {
+      return;
+    }
+    const name = safeText(file.name) || fileId;
+    const size = Number.isFinite(file.sizeBytes) ? `${file.sizeBytes}B` : "-";
+    const item = document.createElement("div");
+    item.className = ["files-item", selectedId === fileId ? "files-item--selected" : ""].filter(Boolean).join(" ");
+    item.dataset.id = fileId;
+    item.innerHTML = `
+      <div class="key">${escapeHtml(name)} · ${escapeHtml(fileId)}</div>
+      <div class="meta">${escapeHtml(size)}</div>
+    `;
+    item.addEventListener("click", () => {
+      state.files.selectedId = fileId;
+      elements.filesDetails.textContent = prettyJson({
+        ...file,
+        downloadUrl: `${window.location.origin}/api/files/${encodeURIComponent(fileId)}`
+      });
+      renderFilesPanel();
+    });
+    fragment.appendChild(item);
+  });
+
+  elements.filesList.appendChild(fragment);
+  if (!selectedId) {
+    elements.filesDetails.textContent = "{}";
+  }
+}
+
+async function uploadFileToFilestore(file) {
+  const nameHeader = encodeURIComponent(file.name || "file");
+  const mime = typeof file.type === "string" && file.type ? file.type : "application/octet-stream";
+  const resp = await fetch("/api/files", {
+    method: "POST",
+    headers: {
+      "x-kitstudio-file-name": nameHeader,
+      "x-kitstudio-file-mime": mime
+    },
+    body: file
+  });
+  const data = await resp.json();
+  if (!data || data.ok !== true) {
+    const message = data?.error?.message || "upload failed";
+    throw new Error(message);
+  }
+  return data.file;
+}
+
+function generateDemoCandidates({ preferredTone = "balanced", modifiers = [] } = {}) {
+  const toneSuffix = preferredTone === "direct" ? "（偏直接）" : preferredTone === "warm" ? "（偏温和）" : "（平衡）";
+  const modifierText = Array.isArray(modifiers) ? modifiers.filter(Boolean).join("；") : "";
+  const base = [
+    "收到，我先把第一版整理出来，今晚前发你过一遍。",
+    "明白，我先把结构和关键点收一下，整理好后发你确认。",
+    "可以，我先处理手头上的，整理好后发你。"
+  ];
+  const offset = state.seed++ % base.length;
+  const rotated = base.slice(offset).concat(base.slice(0, offset));
+  return rotated.map((text, idx) => ({
+    id: `demo-${state.seed}-${idx + 1}`,
+    text: modifierText ? `${text}（已附加指令：${modifierText}）` : text,
+    tone: `Demo${toneSuffix}`,
+    risk: "low",
+    rationale: "KitStudio 本地示例候选（用于调试 Host Bridge 链路）。",
+    actions: [
+      { type: "insert", label: "插入" },
+      { type: "replace", label: "替换" }
+    ]
+  }));
+}
+
+function renderCandidates(replyTo, requestPayload) {
+  const candidates = generateDemoCandidates({
+    preferredTone: requestPayload?.preferredTone,
+    modifiers: requestPayload?.modifiers
+  });
+  postToKit(
+    buildHostEnvelope(
+      "candidates.render",
+      {
+        requestContext: { ...state.context },
+        result: { candidates }
+      },
+      replyTo ? { replyTo } : {}
+    )
+  );
+}
+
+function respondStorageSync(replyTo, keys) {
+  const values = {};
+  const storage = getActiveStorage();
+  const resolvedKeys = Array.isArray(keys) && keys.length ? keys : Object.keys(storage);
+  resolvedKeys.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(storage, key)) {
+      values[key] = storage[key];
+    }
+  });
+  postToKit(buildHostEnvelope("storage.sync", { values }, replyTo ? { replyTo } : {}));
+}
+
+function permissionDenied(permission, replyTo) {
+  postToKit(
+    buildHostEnvelope(
+      "permission.denied",
+      {},
+      {
+        replyTo,
+        error: {
+          code: "permission_denied",
+          message: `Permission not granted: ${permission}`,
+          retryable: false,
+          details: { permission }
+        }
+      }
+    )
+  );
+}
+
+function bridgeError({ replyTo, code, message, retryable = false, details = {} }) {
+  postToKit(
+    buildHostEnvelope(
+      "bridge.error",
+      {},
+      {
+        replyTo,
+        error: {
+          code,
+          message,
+          retryable: Boolean(retryable),
+          details: isPlainObject(details) ? details : { details }
+        }
+      }
+    )
+  );
+}
+
+function ensurePermission(permission, replyTo) {
+  if (state.grantedPermissions.has(permission)) {
+    return true;
+  }
+  permissionDenied(permission, replyTo);
+  return false;
+}
+
+async function handleNetworkFetchRequest(envelope, payload) {
+  const replyTo = envelope.messageId;
+  const url = safeText(payload?.url);
+  const init = isPlainObject(payload?.init) ? payload.init : {};
+  const method = safeText(init.method) || "GET";
+
+  const task = createTask({
+    kind: "network.fetch",
+    status: "queued",
+    cancellable: true,
+    progress: { stage: "queued", message: "network.fetch queued", url },
+    relatedRequestId: replyTo
+  });
+
+  const requestId = safeText(replyTo);
+  if (requestId) {
+    state.inFlight.networkByRequestId[requestId] = { taskId: task.taskId, controller: null };
+    state.inFlight.requestIdByTaskId[task.taskId] = requestId;
+  }
+
+  state.network.records = [
+    {
+      id: requestId,
+      taskId: task.taskId,
+      url,
+      method,
+      startedAt: nowIso(),
+      status: "queued",
+      statusText: "queued",
+      init: cloneJson(init)
+    },
+    ...state.network.records
+  ].slice(0, 200);
+  renderNetworkPanel();
+
+  upsertTask({
+    taskId: task.taskId,
+    status: "running",
+    progress: { stage: "request", message: "network.fetch running", url }
+  });
+
+  const controller = new AbortController();
+  if (requestId && state.inFlight.networkByRequestId[requestId]) {
+    state.inFlight.networkByRequestId[requestId].controller = controller;
+  }
+
+  try {
+    const resp = await fetch("/api/network/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, init }),
+      signal: controller.signal
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data || data.ok !== true) {
+      const message = data?.error?.message || `network.fetch failed (status=${resp.status})`;
+      const code = data?.error?.code || "network_fetch_failed";
+      throw Object.assign(new Error(message), { code, details: data?.error?.details ?? null });
+    }
+
+    const payloadOut = isPlainObject(data.payload) ? data.payload : {};
+    payloadOut.taskId = task.taskId;
+
+    postToKit(buildHostEnvelope("network.fetch.result", payloadOut, { replyTo }));
+    upsertTask({
+      taskId: task.taskId,
+      status: "succeeded",
+      progress: { stage: "done", message: "network.fetch succeeded", url },
+      result: { summary: `HTTP ${payloadOut?.response?.status ?? "-"}` }
+    });
+
+    state.network.records = state.network.records.map((record) => {
+      if (!record || record.id !== requestId) {
+        return record;
+      }
+      return {
+        ...record,
+        status: "succeeded",
+        statusText: String(payloadOut?.response?.status ?? "ok"),
+        endedAt: nowIso(),
+        payload: cloneJson(payloadOut)
+      };
+    });
+    renderNetworkPanel();
+  } catch (error) {
+    const isCanceled = error?.name === "AbortError";
+    const code = safeText(error?.code) || (isCanceled ? "task_canceled" : "network_fetch_io_error");
+    const message = isCanceled ? "network.fetch canceled." : String(error?.message || error || "network.fetch failed.");
+
+    upsertTask({
+      taskId: task.taskId,
+      status: isCanceled ? "canceled" : "failed",
+      progress: { stage: "error", message, url },
+      error: { code, message, retryable: !isCanceled, details: error?.details ?? null }
+    });
+
+    bridgeError({
+      replyTo,
+      code,
+      message,
+      retryable: !isCanceled,
+      details: { taskId: task.taskId, url }
+    });
+
+    state.network.records = state.network.records.map((record) => {
+      if (!record || record.id !== requestId) {
+        return record;
+      }
+      return {
+        ...record,
+        status: isCanceled ? "canceled" : "failed",
+        statusText: isCanceled ? "canceled" : "error",
+        endedAt: nowIso(),
+        error: { code, message }
+      };
+    });
+    renderNetworkPanel();
+  } finally {
+    if (requestId) {
+      delete state.inFlight.networkByRequestId[requestId];
+    }
+    delete state.inFlight.requestIdByTaskId[task.taskId];
+  }
+}
+
+async function handleFilesPickRequest(envelope, payload) {
+  const replyTo = envelope.messageId;
+  const multiple = payload?.multiple === true;
+  const acceptMimeTypes = Array.isArray(payload?.acceptMimeTypes)
+    ? payload.acceptMimeTypes.map((entry) => safeText(entry)).filter(Boolean)
+    : [];
+  const accept = acceptMimeTypes.join(",");
+
+  if (state.pending.filePick) {
+    bridgeError({
+      replyTo,
+      code: "files_pick_in_progress",
+      message: "files.pick already has an in-flight request.",
+      retryable: true,
+      details: {}
+    });
+    return;
+  }
+
+  state.pending.filePick = {
+    requestId: safeText(replyTo),
+    multiple,
+    acceptMimeTypes
+  };
+
+  elements.actionDialogTitle.textContent = "files.pick";
+  elements.actionDialogBody.textContent = accept ? `Kit 请求选择文件（accept=${accept}）。` : "Kit 请求选择文件。";
+  elements.actionDialogConfirm.textContent = "选择文件";
+  elements.actionDialogCancel.textContent = "取消";
+
+  const dialog = elements.actionDialog;
+  const input = elements.hostFilesInput;
+
+  function cleanup() {
+    state.pending.filePick = null;
+    elements.actionDialogConfirm.onclick = null;
+    elements.actionDialogCancel.onclick = null;
+    elements.actionDialogConfirm.disabled = false;
+    elements.actionDialogCancel.disabled = false;
+  }
+
+  function respondCanceled() {
+    postToKit(
+      buildHostEnvelope(
+        "files.pick.result",
+        {
+          ok: true,
+          canceled: true,
+          files: []
+        },
+        { replyTo }
+      )
+    );
+  }
+
+  elements.actionDialogCancel.onclick = (event) => {
+    event.preventDefault();
+    cleanup();
+    dialog.close("cancel");
+    respondCanceled();
+  };
+
+  elements.actionDialogConfirm.onclick = async (event) => {
+    event.preventDefault();
+
+    input.value = "";
+    input.multiple = multiple;
+    input.accept = accept;
+
+    const files = await new Promise((resolve) => {
+      input.addEventListener(
+        "change",
+        () => {
+          resolve(input.files ? [...input.files] : []);
+        },
+        { once: true }
+      );
+      input.click();
+    });
+
+    if (!files.length) {
+      dialog.close("cancel");
+      cleanup();
+      respondCanceled();
+      return;
+    }
+
+    elements.actionDialogConfirm.disabled = true;
+    elements.actionDialogCancel.disabled = true;
+    elements.actionDialogBody.textContent = `上传中…（${files.length} 个文件）`;
+
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const uploadedFile = await uploadFileToFilestore(file);
+        uploaded.push(uploadedFile);
+      }
+      await refreshFilesFromServer().catch(() => {});
+
+      dialog.close("ok");
+      cleanup();
+      postToKit(
+        buildHostEnvelope(
+          "files.pick.result",
+          {
+            ok: true,
+            canceled: false,
+            files: uploaded
+          },
+          { replyTo }
+        )
+      );
+    } catch (error) {
+      dialog.close("error");
+      cleanup();
+      bridgeError({
+        replyTo,
+        code: "files_pick_upload_failed",
+        message: `files.pick upload failed: ${String(error?.message || error)}`,
+        retryable: true,
+        details: {}
+      });
+    }
+  };
+
+  try {
+    dialog.showModal();
+  } catch {
+    const ok = confirm("Kit 请求 files.pick：是否选择文件？");
+    if (!ok) {
+      cleanup();
+      respondCanceled();
+      return;
+    }
+
+    input.value = "";
+    input.multiple = multiple;
+    input.accept = accept;
+    const files = await new Promise((resolve) => {
+      input.addEventListener("change", () => resolve(input.files ? [...input.files] : []), { once: true });
+      input.click();
+    });
+
+    if (!files.length) {
+      cleanup();
+      respondCanceled();
+      return;
+    }
+
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const uploadedFile = await uploadFileToFilestore(file);
+        uploaded.push(uploadedFile);
+      }
+      await refreshFilesFromServer().catch(() => {});
+      cleanup();
+      postToKit(
+        buildHostEnvelope(
+          "files.pick.result",
+          {
+            ok: true,
+            canceled: false,
+            files: uploaded
+          },
+          { replyTo }
+        )
+      );
+    } catch (error) {
+      cleanup();
+      bridgeError({
+        replyTo,
+        code: "files_pick_upload_failed",
+        message: `files.pick upload failed: ${String(error?.message || error)}`,
+        retryable: true,
+        details: {}
+      });
+    }
+  }
+}
+
+function handleTasksSyncRequest(envelope, payload) {
+  const replyTo = envelope.messageId;
+  const includeHistory = payload?.includeHistory !== false;
+  const historyLimit = Number.isFinite(payload?.historyLimit) ? payload.historyLimit : 30;
+
+  const { running, history } = buildTasksSyncPayload();
+  postToKit(
+    buildHostEnvelope(
+      "tasks.sync",
+      {
+        running: Array.isArray(running) ? running : [],
+        history: includeHistory ? (Array.isArray(history) ? history.slice(0, Math.max(0, historyLimit)) : []) : []
+      },
+      { replyTo }
+    )
+  );
+}
+
+function handleTaskCancelRequest(envelope, payload) {
+  const replyTo = envelope.messageId;
+  const taskId = safeText(payload?.taskId);
+  if (!taskId) {
+    bridgeError({
+      replyTo,
+      code: "task_cancel_invalid_payload",
+      message: "task.cancel requires a non-empty taskId.",
+      retryable: false,
+      details: {}
+    });
+    return;
+  }
+
+  upsertTask({
+    taskId,
+    status: "canceling",
+    progress: { stage: "cancel", message: "cancel requested" }
+  });
+
+  const requestId = state.inFlight.requestIdByTaskId[taskId];
+  if (requestId && state.inFlight.networkByRequestId[requestId]?.controller) {
+    state.inFlight.networkByRequestId[requestId].controller.abort();
+  }
+
+  postToKit(buildHostEnvelope("task.cancel.ack", { ok: true, taskId }, { replyTo }));
+}
+
+function handleUiEnvelope(envelope) {
+  logEnvelope("ui->host", envelope);
+
+  if (!envelope || typeof envelope !== "object") {
+    return;
+  }
+
+  if (envelope.version && envelope.version !== PROTOCOL_VERSION) {
+    return;
+  }
+
+  if (tryHandleWithFixture(envelope)) {
+    return;
+  }
+
+  if (!state.kitId && typeof envelope.kitId === "string") {
+    state.kitId = envelope.kitId;
+  }
+  if (!state.surface && typeof envelope.surface === "string") {
+    state.surface = envelope.surface;
+  }
+  setStatus();
+
+  const type = envelope.type;
+  const payload = envelope.payload && typeof envelope.payload === "object" ? envelope.payload : {};
+
+  switch (type) {
+    case "bridge.ready": {
+      const requested = Array.isArray(payload.requestedPermissions) ? payload.requestedPermissions : [];
+      state.requestedPermissions = requested.slice();
+      if (state.grantedPermissions.size === 0) {
+        requested.forEach((p) => state.grantedPermissions.add(p));
+      }
+      updatePermissionsUi();
+
+      state.sessionId = `session-${state.channelId || nextId("channel")}`;
+      setStatus();
+
+      postToKit(
+        buildHostEnvelope(
+          "bridge.ready.ack",
+          {
+            sessionId: state.sessionId,
+            grantedPermissions: Array.from(state.grantedPermissions),
+            hostInfo: {
+              platform: "kitstudio",
+              runtime: "browser",
+              executionMode: "devtools-simulator",
+              build: { displayName: "kitstudio" }
+            }
+          },
+          { replyTo: envelope.messageId }
+        )
+      );
+
+      // Provide an initial context so kits that wait for it can render quickly.
+      if (state.grantedPermissions.has("context.read")) {
+        syncContext(null);
+      }
+      return;
+    }
+    case "context.request": {
+      if (!ensurePermission("context.read", envelope.messageId)) {
+        return;
+      }
+      syncContext(envelope.messageId);
+      return;
+    }
+    case "storage.get": {
+      if (!ensurePermission("storage.read", envelope.messageId)) {
+        return;
+      }
+      respondStorageSync(envelope.messageId, payload.keys);
+      return;
+    }
+    case "storage.set": {
+      if (!ensurePermission("storage.write", envelope.messageId)) {
+        return;
+      }
+      const patch = payload.values && typeof payload.values === "object" ? payload.values : {};
+      const scopeKey = getActiveStorageScopeKey();
+      const storage = getActiveStorage();
+      state.storageScopes.byKey[scopeKey] = { ...storage, ...patch };
+      respondStorageSync(envelope.messageId, Object.keys(patch));
+      renderStoragePanel();
+      return;
+    }
+    case "candidates.regenerate": {
+      if (!ensurePermission("candidates.regenerate", envelope.messageId)) {
+        return;
+      }
+      renderCandidates(envelope.messageId, payload);
+      return;
+    }
+    case "candidate.insert":
+    case "candidate.replace": {
+      if (type === "candidate.insert" && !ensurePermission("input.insert", envelope.messageId)) {
+        return;
+      }
+      if (type === "candidate.replace" && !ensurePermission("input.replace", envelope.messageId)) {
+        return;
+      }
+      const text = typeof payload.text === "string" ? payload.text : "";
+      if (type === "candidate.replace") {
+        elements.targetInput.value = text;
+      } else {
+        elements.targetInput.value = (elements.targetInput.value || "") + text;
+      }
+      postToKit(
+        buildHostEnvelope("host.state.update", {
+          label: type === "candidate.replace" ? "已替换到目标输入框" : "已插入到目标输入框",
+          details: { textLength: text.length }
+        })
+      );
+      return;
+    }
+    case "input.commitImage": {
+      if (!ensurePermission("input.commitImage", envelope.messageId)) {
+        return;
+      }
+      postToKit(
+        buildHostEnvelope("host.state.update", {
+          label: "input.commitImage 已接收（模拟）",
+          details: { hasDataUrl: typeof payload.dataUrl === "string", dataUrlLength: payload.dataUrl?.length ?? 0 }
+        })
+      );
+      return;
+    }
+    case "input.observe.best_effort.start":
+    case "input.observe.best_effort.stop": {
+      if (!ensurePermission("input.observe.best_effort", envelope.messageId)) {
+        return;
+      }
+      const enabled = type === "input.observe.best_effort.start";
+      postToKit(buildHostEnvelope("input.observe.best_effort.ack", { enabled }, { replyTo: envelope.messageId }));
+      return;
+    }
+    case "send.intercept.ime_action.register":
+    case "send.intercept.ime_action.unregister": {
+      if (!ensurePermission("send.intercept.ime_action", envelope.messageId)) {
+        return;
+      }
+      postToKit(buildHostEnvelope("send.intercept.ime_action.ack", { ok: true }, { replyTo: envelope.messageId }));
+      return;
+    }
+    case "panel.state.update": {
+      if (!ensurePermission("panel.state.write", envelope.messageId)) {
+        return;
+      }
+      postToKit(buildHostEnvelope("panel.state.ack", { ok: true }, { replyTo: envelope.messageId }));
+      return;
+    }
+    case "settings.open": {
+      if (!ensurePermission("settings.open", envelope.messageId)) {
+        return;
+      }
+      postToKit(
+        buildHostEnvelope("host.state.update", {
+          label: "settings.open（模拟）",
+          details: { section: payload.section ?? null }
+        })
+      );
+      return;
+    }
+    case "network.fetch": {
+      if (!ensurePermission("network.fetch", envelope.messageId)) {
+        return;
+      }
+      handleNetworkFetchRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "network_fetch_unexpected_error",
+          message: `network.fetch failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "files.pick": {
+      if (!ensurePermission("storage.read", envelope.messageId)) {
+        return;
+      }
+      handleFilesPickRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "files_pick_unexpected_error",
+          message: `files.pick failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "tasks.sync.request": {
+      handleTasksSyncRequest(envelope, payload);
+      return;
+    }
+    case "task.cancel": {
+      handleTaskCancelRequest(envelope, payload);
+      return;
+    }
+    case "ai.request": {
+      if (!ensurePermission("ai.request", envelope.messageId)) {
+        return;
+      }
+      const candidates = generateDemoCandidates({
+        preferredTone: payload?.input?.preferredTone,
+        modifiers: payload?.input?.modifiers
+      }).map((candidate) => ({
+        text: candidate.text,
+        tone: "AI（Demo）",
+        risk: candidate.risk,
+        rationale: candidate.rationale
+      }));
+
+      postToKit(
+        buildHostEnvelope(
+          "ai.response",
+          {
+            status: "succeeded",
+            requestContext: { ...state.context },
+            output: { type: "json", json: { candidates } }
+          },
+          { replyTo: envelope.messageId }
+        )
+      );
+      return;
+    }
+    case "ai.agent.list": {
+      if (!ensurePermission("ai.agent.run", envelope.messageId)) {
+        return;
+      }
+      postToKit(buildHostEnvelope("ai.agent.list.result", { agents: [] }, { replyTo: envelope.messageId }));
+      return;
+    }
+    case "ai.agent.run": {
+      if (!ensurePermission("ai.agent.run", envelope.messageId)) {
+        return;
+      }
+      postToKit(
+        buildHostEnvelope(
+          "ai.agent.run.result",
+          {
+            status: "completed",
+            output: { type: "text", text: "(kitstudio demo agent)" }
+          },
+          { replyTo: envelope.messageId }
+        )
+      );
+      return;
+    }
+    default: {
+      // Ignore unknown message types in Phase 0.
+      return;
+    }
+  }
+}
+
+function openKit(kitId) {
+  if (!kitId) {
+    return;
+  }
+
+  const options = arguments.length > 1 && arguments[1] && typeof arguments[1] === "object" ? arguments[1] : {};
+  const resetPermissions = options.resetPermissions !== false;
+  const resetStorage = options.resetStorage !== false;
+  const resetLog = options.resetLog !== false;
+  const resetSeed = options.resetSeed !== false;
+
+  state.channelId = `${kitId}-${Date.now()}`;
+  state.kitId = kitId;
+  state.surface = null;
+  state.sessionId = null;
+
+  if (resetPermissions) {
+    state.requestedPermissions = [];
+    state.grantedPermissions = new Set();
+  }
+  if (resetStorage) {
+    const scopeKey = kitStorageScopeKey(kitId);
+    state.storageScopes.activeKey = scopeKey;
+    state.storageScopes.byKey[scopeKey] = {};
+  }
+  if (!resetStorage) {
+    const scopeKey = kitStorageScopeKey(kitId);
+    state.storageScopes.activeKey = scopeKey;
+    ensureStorageScope(scopeKey);
+  }
+  if (resetSeed) {
+    state.seed = 0;
+  }
+
+  setStatus();
+  updatePermissionsUi();
+  renderStorageScopeOptions();
+  renderStoragePanel({ preserveSelection: false });
+  if (resetLog) {
+    clearLog();
+  } else {
+    renderLogList();
+  }
+
+  const url = `/function-kits/${encodeURIComponent(kitId)}/ui/app/index.html?__kitstudio=1&__kitstudioChannel=${encodeURIComponent(
+    state.channelId
+  )}`;
+  elements.kitFrame.src = url;
+  elements.frameUrl.textContent = url;
+}
+
+async function bootstrap() {
+  setStatus();
+  setActivePanel(state.activePanel);
+  elements.contextEditor.value = prettyJson(state.context);
+  elements.fixtureModeCheckbox.disabled = true;
+  elements.fixtureModeCheckbox.checked = false;
+  elements.fixtureModeCheckbox.addEventListener("change", () => {
+    state.fixture.enabled = Boolean(elements.fixtureModeCheckbox.checked) && state.fixture.loaded;
+  });
+
+  elements.tabs.forEach((tab) => {
+    tab.addEventListener("click", () => setActivePanel(tab.dataset.panel));
+  });
+
+  elements.openKitButton.addEventListener("click", () => openKit(elements.kitSelect.value));
+  elements.reloadKitButton.addEventListener("click", () => openKit(state.kitId || elements.kitSelect.value));
+  elements.clearLogButton.addEventListener("click", clearLog);
+
+  elements.exportSessionButton.addEventListener("click", exportSession);
+  elements.importSessionButton.addEventListener("click", () => elements.importSessionFile.click());
+  elements.importSessionFile.addEventListener("change", async () => {
+    const file = elements.importSessionFile.files && elements.importSessionFile.files[0];
+    elements.importSessionFile.value = "";
+    if (!file) {
+      return;
+    }
+    try {
+      await importSessionFromFile(file);
+    } catch (error) {
+      console.error(error);
+      alert(`导入失败：${String(error?.message || error)}`);
+    }
+  });
+
+  elements.logFilterInput.addEventListener("input", () => {
+    state.inspector.query = elements.logFilterInput.value || "";
+    renderLogList();
+  });
+  elements.showUiToHostCheckbox.addEventListener("change", () => {
+    state.inspector.showUiToHost = Boolean(elements.showUiToHostCheckbox.checked);
+    renderLogList();
+  });
+  elements.showHostToUiCheckbox.addEventListener("change", () => {
+    state.inspector.showHostToUi = Boolean(elements.showHostToUiCheckbox.checked);
+    renderLogList();
+  });
+  elements.onlyErrorsCheckbox.addEventListener("change", () => {
+    state.inspector.onlyErrors = Boolean(elements.onlyErrorsCheckbox.checked);
+    renderLogList();
+  });
+  elements.threadByReplyToCheckbox.addEventListener("change", () => {
+    state.inspector.threaded = Boolean(elements.threadByReplyToCheckbox.checked);
+    renderLogList();
+  });
+
+  elements.grantAllButton.addEventListener("click", () => {
+    state.requestedPermissions.forEach((p) => state.grantedPermissions.add(p));
+    updatePermissionsUi();
+  });
+  elements.revokeAllButton.addEventListener("click", () => {
+    state.grantedPermissions.clear();
+    updatePermissionsUi();
+  });
+  elements.syncPermissionsButton.addEventListener("click", syncPermissions);
+
+  elements.syncContextButton.addEventListener("click", () => {
+    const next = safeJsonParse(elements.contextEditor.value, null);
+    if (next && typeof next === "object") {
+      state.context = next;
+      syncContext(null);
+    }
+  });
+  elements.resetContextButton.addEventListener("click", () => {
+    state.context = defaultContext();
+    elements.contextEditor.value = prettyJson(state.context);
+    syncContext(null);
+  });
+
+  renderStorageScopeOptions();
+  renderStoragePanel({ preserveSelection: false });
+  elements.storageScopeSelect.addEventListener("change", () => {
+    setActiveStorageScope(elements.storageScopeSelect.value, { preserveSelection: false });
+  });
+  elements.storageFilterInput.addEventListener("input", () => {
+    state.storageUi.keyQuery = elements.storageFilterInput.value || "";
+    renderStoragePanel();
+  });
+  elements.storagePushSyncButton.addEventListener("click", () => pushStorageSyncToKit());
+  elements.storageCreateKeyButton.addEventListener("click", () => createStorageKeyFromInput());
+  elements.storageNewKeyInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") {
+      return;
+    }
+    event.preventDefault();
+    createStorageKeyFromInput();
+  });
+  elements.storageDeleteKeyButton.addEventListener("click", () => deleteSelectedStorageKey());
+  elements.storageValueEditor.addEventListener("input", () => {
+    state.storageUi.editorDirty = true;
+    updateStorageEditorButtons();
+  });
+  elements.storageSaveValueButton.addEventListener("click", () => saveSelectedStorageValue());
+  elements.storageResetValueButton.addEventListener("click", () => resetSelectedStorageValue());
+
+  renderNetworkPanel();
+  elements.networkClearButton.addEventListener("click", () => {
+    state.network.records = [];
+    state.network.selectedId = null;
+    elements.networkDetails.textContent = "{}";
+    renderNetworkPanel();
+  });
+
+  renderFilesPanel();
+  elements.filesRefreshButton.addEventListener("click", () => {
+    refreshFilesFromServer().catch((error) => {
+      console.error(error);
+      alert(`刷新失败：${String(error?.message || error)}`);
+    });
+  });
+  elements.filesUploadButton.addEventListener("click", async () => {
+    try {
+      elements.hostFilesInput.value = "";
+      elements.hostFilesInput.multiple = true;
+      elements.hostFilesInput.accept = "";
+      const files = await new Promise((resolve) => {
+        elements.hostFilesInput.addEventListener(
+          "change",
+          () => resolve(elements.hostFilesInput.files ? [...elements.hostFilesInput.files] : []),
+          { once: true }
+        );
+        elements.hostFilesInput.click();
+      });
+      for (const file of files) {
+        await uploadFileToFilestore(file);
+      }
+      await refreshFilesFromServer();
+    } catch (error) {
+      console.error(error);
+      alert(`上传失败：${String(error?.message || error)}`);
+    }
+  });
+
+  renderTasksPanel();
+  elements.tasksSyncButton.addEventListener("click", () => {
+    postToKit(buildHostEnvelope("tasks.sync", buildTasksSyncPayload()));
+  });
+  elements.tasksClearButton.addEventListener("click", () => {
+    state.tasks.byId = {};
+    state.tasks.runningIds = [];
+    state.tasks.historyIds = [];
+    state.tasks.selectedId = null;
+    elements.tasksDetails.textContent = "{}";
+    renderTasksPanel();
+  });
+
+  window.addEventListener("message", (event) => {
+    const data = event && event.data;
+    if (!data || data.channelId !== state.channelId) {
+      return;
+    }
+    const envelope = data[WRAPPER_KEY];
+    if (!envelope) {
+      return;
+    }
+    handleUiEnvelope(envelope);
+  });
+
+  const resp = await fetch("/api/kits");
+  const data = await resp.json();
+  const kits = Array.isArray(data.kits) ? data.kits : [];
+  elements.kitSelect.textContent = "";
+  kits.forEach((kitId) => {
+    const option = document.createElement("option");
+    option.value = kitId;
+    option.textContent = kitId;
+    elements.kitSelect.appendChild(option);
+  });
+  if (kits.length) {
+    elements.kitSelect.value = kits.includes("chat-auto-reply") ? "chat-auto-reply" : kits[0];
+    openKit(elements.kitSelect.value);
+  }
+
+  // Load the canonical bridge schema (optional; used for type enum + strict validation hints).
+  try {
+    const resp = await fetch("/function-kits/host-bridge/message-envelope.schema.json", { cache: "no-store" });
+    if (resp.ok) {
+      const schema = await resp.json();
+      const props = schema && typeof schema === "object" ? schema.properties : null;
+      const typeEnum = props?.type?.enum;
+      const surfaceEnum = props?.surface?.enum;
+      const sourceEnum = props?.source?.enum;
+      const targetEnum = props?.target?.enum;
+      const versionConst = props?.version?.const;
+
+      if (typeof versionConst === "string") {
+        state.bridgeSchema.versionConst = versionConst;
+      }
+      if (Array.isArray(surfaceEnum) && surfaceEnum.every((item) => typeof item === "string")) {
+        state.bridgeSchema.surfaceEnum = surfaceEnum;
+      }
+      if (Array.isArray(sourceEnum) && sourceEnum.every((item) => typeof item === "string")) {
+        state.bridgeSchema.sourceEnum = sourceEnum;
+      }
+      if (Array.isArray(targetEnum) && targetEnum.every((item) => typeof item === "string")) {
+        state.bridgeSchema.targetEnum = targetEnum;
+      }
+      if (Array.isArray(typeEnum) && typeEnum.every((item) => typeof item === "string")) {
+        state.bridgeSchema.typeEnum = typeEnum;
+      }
+      state.bridgeSchema.loaded = true;
+    }
+  } catch (error) {
+    state.bridgeSchema.loaded = false;
+    console.warn("[kit-studio] failed to load bridge schema", error);
+  }
+
+  refreshFilesFromServer().catch(() => {});
+}
+
+bootstrap().catch((error) => {
+  console.error(error);
+});

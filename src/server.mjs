@@ -1,0 +1,771 @@
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DATA_ROOT = path.join(REPO_ROOT, ".kitstudio-data");
+const FILESTORE_DIR = path.join(DATA_ROOT, "filestore");
+const FILESTORE_INDEX_PATH = path.join(FILESTORE_DIR, "index.json");
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 512 * 1024;
+
+let fileIndex = {};
+
+function safeJsonParse(raw, fallback = null) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function safeText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function resolveMaybeRelative(baseDir, value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (path.isAbsolute(trimmed)) {
+    return trimmed;
+  }
+  return path.resolve(baseDir, trimmed);
+}
+
+async function loadConfig() {
+  const configPath = path.join(REPO_ROOT, "kitstudio.config.json");
+  let config = {};
+  try {
+    config = safeJsonParse(await readFile(configPath, "utf8"), {});
+  } catch {
+    config = {};
+  }
+
+  const host = process.env.KITSTUDIO_HOST || config.host || "127.0.0.1";
+  const port = Number.parseInt(process.env.KITSTUDIO_PORT || config.port || "39001", 10);
+
+  const mounts = config.mounts && typeof config.mounts === "object" ? config.mounts : {};
+  const functionKitsRoot =
+    resolveMaybeRelative(
+      REPO_ROOT,
+      process.env.KITSTUDIO_FUNCTION_KITS_ROOT || mounts.functionKitsRoot || "../../../function-kits"
+    ) ?? null;
+  const runtimeSdkRoot =
+    resolveMaybeRelative(
+      REPO_ROOT,
+      process.env.KITSTUDIO_RUNTIME_SDK_ROOT || mounts.runtimeSdkRoot || "../../../function-kit-runtime-sdk"
+    ) ?? null;
+
+  return {
+    host,
+    port: Number.isFinite(port) ? port : 39001,
+    mounts: {
+      functionKitsRoot,
+      runtimeSdkRoot
+    }
+  };
+}
+
+function guessContentType(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case ".html":
+      return "text/html; charset=utf-8";
+    case ".js":
+    case ".mjs":
+      return "text/javascript; charset=utf-8";
+    case ".css":
+      return "text/css; charset=utf-8";
+    case ".json":
+      return "application/json; charset=utf-8";
+    case ".svg":
+      return "image/svg+xml";
+    case ".png":
+      return "image/png";
+    case ".webp":
+      return "image/webp";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".ico":
+      return "image/x-icon";
+    case ".txt":
+    case ".md":
+      return "text/plain; charset=utf-8";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function normalizePathname(value) {
+  const decoded = decodeURIComponent(value || "/");
+  const normalized = decoded.replace(/\\/g, "/");
+  if (!normalized.startsWith("/")) {
+    return `/${normalized}`;
+  }
+  return normalized;
+}
+
+function isWithin(childPath, parentPath) {
+  const rel = path.relative(parentPath, childPath);
+  return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function buildKitBridgeInjectionScript() {
+  return (
+    "\n" +
+    "<script>\n" +
+    "(function(){\n" +
+    "  if (globalThis.__KITSTUDIO_BRIDGE__) return;\n" +
+    "  globalThis.__KITSTUDIO_BRIDGE__ = true;\n" +
+    "  var params = new URLSearchParams(location.search);\n" +
+    "  var enabled = params.get('__kitstudio') === '1' || params.has('__kitstudio');\n" +
+    "  if (!enabled) return;\n" +
+    "  var channelId = params.get('__kitstudioChannel') || 'default';\n" +
+    "  var wrapperKey = '__kitstudioEnvelope';\n" +
+    "  function postToParent(envelope){\n" +
+    "    try { parent.postMessage({ channelId: channelId, __kitstudioEnvelope: envelope }, location.origin); }\n" +
+    "    catch (e) { parent.postMessage({ channelId: channelId, __kitstudioEnvelope: envelope }, '*'); }\n" +
+    "  }\n" +
+    "  globalThis.FunctionKitHost = {\n" +
+    "    postMessage: function(envelope){ postToParent(envelope); },\n" +
+    "    addEventListener: function(type, handler){ /* Runtime SDK also uses __FUNCTION_KIT_HOST_BRIDGE__.dispatchEnvelope */ }\n" +
+    "  };\n" +
+    "  window.addEventListener('message', function(event){\n" +
+    "    var data = event && event.data;\n" +
+    "    if (!data || data.channelId !== channelId || !data[wrapperKey]) return;\n" +
+    "    var envelope = data[wrapperKey];\n" +
+    "    var dispatch = globalThis.__FUNCTION_KIT_HOST_BRIDGE__ && globalThis.__FUNCTION_KIT_HOST_BRIDGE__.dispatchEnvelope;\n" +
+    "    if (typeof dispatch === 'function') { dispatch(envelope); return; }\n" +
+    "    (globalThis.__FUNCTION_KIT_PENDING_HOST_ENVELOPES__ = globalThis.__FUNCTION_KIT_PENDING_HOST_ENVELOPES__ || []).push(envelope);\n" +
+    "  });\n" +
+    "})();\n" +
+    "</script>\n"
+  );
+}
+
+function injectHtmlBeforeHeadClose(html, injection) {
+  const lower = html.toLowerCase();
+  const idx = lower.lastIndexOf("</head>");
+  if (idx === -1) {
+    return injection + html;
+  }
+  return html.slice(0, idx) + injection + html.slice(idx);
+}
+
+async function listKits(functionKitsRoot) {
+  if (!functionKitsRoot) {
+    return [];
+  }
+  let entries = [];
+  try {
+    entries = await readdir(functionKitsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const kitIds = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const kitId = entry.name;
+    const manifestPath = path.join(functionKitsRoot, kitId, "manifest.json");
+    try {
+      const manifestStat = await stat(manifestPath);
+      if (manifestStat.isFile()) {
+        kitIds.push(kitId);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  kitIds.sort();
+  return kitIds;
+}
+
+function sendJson(res, statusCode, body) {
+  const json = JSON.stringify(body, null, 2);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(json);
+}
+
+function sendText(res, statusCode, body, contentType = "text/plain; charset=utf-8") {
+  res.writeHead(statusCode, {
+    "Content-Type": contentType,
+    "Cache-Control": "no-store"
+  });
+  res.end(body);
+}
+
+async function readRequestBody(req, { maxBytes = 1024 * 1024 } = {}) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new Error(`Request body too large (>${maxBytes} bytes).`);
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readJsonBody(req, { maxBytes = 1024 * 1024 } = {}) {
+  const body = await readRequestBody(req, { maxBytes });
+  const text = body.toString("utf8");
+  const parsed = safeJsonParse(text, null);
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Invalid JSON body.");
+  }
+  return parsed;
+}
+
+function nextId(prefix) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function filestorePathForId(fileId) {
+  return path.join(FILESTORE_DIR, `${fileId}.blob`);
+}
+
+async function loadFilestoreIndex() {
+  await mkdir(FILESTORE_DIR, { recursive: true });
+  try {
+    const raw = await readFile(FILESTORE_INDEX_PATH, "utf8");
+    const parsed = safeJsonParse(raw, {});
+    fileIndex = isPlainObject(parsed) ? parsed : {};
+  } catch {
+    fileIndex = {};
+  }
+}
+
+async function persistFilestoreIndex() {
+  await mkdir(FILESTORE_DIR, { recursive: true });
+  await writeFile(FILESTORE_INDEX_PATH, JSON.stringify(fileIndex, null, 2), "utf8");
+}
+
+function listFilestoreEntries() {
+  const entries = Object.values(fileIndex)
+    .filter((entry) => entry && typeof entry === "object" && typeof entry.fileId === "string")
+    .sort((a, b) => {
+      const at = Date.parse(a.createdAt || "") || 0;
+      const bt = Date.parse(b.createdAt || "") || 0;
+      return bt - at;
+    });
+  return entries;
+}
+
+async function streamToFile(req, filePath, { maxBytes } = {}) {
+  await mkdir(FILESTORE_DIR, { recursive: true });
+
+  return await new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(filePath, { flags: "wx" });
+    let total = 0;
+    let done = false;
+
+    function finish(err, bytes) {
+      if (done) {
+        return;
+      }
+      done = true;
+      if (err) {
+        reject(err);
+      } else {
+        resolve(bytes);
+      }
+    }
+
+    req.on("data", (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (Number.isFinite(maxBytes) && maxBytes > 0 && total > maxBytes) {
+        req.destroy(new Error(`File too large (>${maxBytes} bytes).`));
+        out.destroy();
+      }
+    });
+    req.on("error", (err) => finish(err));
+    out.on("error", (err) => finish(err));
+    out.on("finish", () => finish(null, total));
+
+    req.pipe(out);
+  });
+}
+
+function normalizeHeaderPairs(value) {
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => (Array.isArray(entry) ? entry : null))
+      .filter(Boolean)
+      .map(([k, v]) => [safeText(String(k)), String(v ?? "")])
+      .filter(([k]) => Boolean(k));
+  }
+  if (isPlainObject(value)) {
+    return Object.entries(value)
+      .map(([k, v]) => [safeText(k), String(v ?? "")])
+      .filter(([k]) => Boolean(k));
+  }
+  return [];
+}
+
+async function readResponseBodyWithLimit(response, { maxBytes = MAX_RESPONSE_BYTES } = {}) {
+  const stream = response && response.body;
+  if (!stream || typeof stream.getReader !== "function") {
+    const buf = Buffer.from(await response.arrayBuffer());
+    const truncated = buf.length > maxBytes;
+    const sliced = truncated ? buf.subarray(0, maxBytes) : buf;
+    return { buffer: sliced, bytes: sliced.length, truncated };
+  }
+
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  let truncated = false;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    if (!value) {
+      continue;
+    }
+    const chunk = Buffer.from(value);
+    if (total + chunk.length > maxBytes) {
+      const take = Math.max(0, maxBytes - total);
+      if (take > 0) {
+        chunks.push(chunk.subarray(0, take));
+        total += take;
+      }
+      truncated = true;
+      try {
+        await reader.cancel();
+      } catch {
+        // ignore
+      }
+      break;
+    }
+    chunks.push(chunk);
+    total += chunk.length;
+  }
+
+  return { buffer: Buffer.concat(chunks), bytes: total, truncated };
+}
+
+async function performNetworkFetch({ url, init }) {
+  const requestUrl = safeText(url);
+  if (!requestUrl) {
+    return {
+      ok: false,
+      error: {
+        code: "network_fetch_invalid_payload",
+        message: "network.fetch requires a non-empty url.",
+        retryable: false,
+        details: { url }
+      }
+    };
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(requestUrl);
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "network_fetch_invalid_url",
+        message: "network.fetch only supports absolute http/https URLs.",
+        retryable: false,
+        details: { url: requestUrl, error: String(error?.message || error) }
+      }
+    };
+  }
+
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    return {
+      ok: false,
+      error: {
+        code: "network_fetch_invalid_url",
+        message: "network.fetch only supports absolute http/https URLs.",
+        retryable: false,
+        details: { url: requestUrl, protocol: parsedUrl.protocol }
+      }
+    };
+  }
+
+  const normalizedInit = isPlainObject(init) ? init : {};
+  const method = safeText(normalizedInit.method) || "GET";
+  const followRedirects = normalizedInit.followRedirects !== false;
+  const headersPairs = normalizeHeaderPairs(normalizedInit.headers);
+  const headers = {};
+  headersPairs.forEach(([k, v]) => {
+    headers[k] = v;
+  });
+
+  let body = undefined;
+  const bodyRef = normalizedInit.bodyRef && typeof normalizedInit.bodyRef === "object" ? normalizedInit.bodyRef : null;
+  if (bodyRef && safeText(bodyRef.type).toLowerCase() === "file") {
+    const fileId = safeText(bodyRef.fileId);
+    if (!fileId) {
+      return {
+        ok: false,
+        error: {
+          code: "network_fetch_invalid_body_ref",
+          message: "network.fetch init.bodyRef.fileId must be a non-empty string.",
+          retryable: false,
+          details: { bodyRef }
+        }
+      };
+    }
+
+    const entry = fileIndex[fileId];
+    if (!entry) {
+      return {
+        ok: false,
+        error: {
+          code: "network_fetch_file_not_found",
+          message: "network.fetch init.bodyRef.fileId not found.",
+          retryable: false,
+          details: { fileId }
+        }
+      };
+    }
+
+    const filePath = filestorePathForId(fileId);
+    const stats = await stat(filePath).catch(() => null);
+    if (!stats || !stats.isFile()) {
+      return {
+        ok: false,
+        error: {
+          code: "network_fetch_file_not_found",
+          message: "network.fetch init.bodyRef.fileId not found.",
+          retryable: false,
+          details: { fileId }
+        }
+      };
+    }
+    if (Number.isFinite(stats.size) && stats.size > MAX_FILE_BYTES) {
+      return {
+        ok: false,
+        error: {
+          code: "network_fetch_body_too_large",
+          message: `network.fetch bodyRef is too large (${stats.size} bytes).`,
+          retryable: false,
+          details: { fileId, sizeBytes: stats.size, maxBytes: MAX_FILE_BYTES }
+        }
+      };
+    }
+
+    body = await readFile(filePath);
+
+    if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+      const mime = safeText(entry.mimeType);
+      if (mime) {
+        headers["Content-Type"] = mime;
+      }
+    }
+  } else if ("body" in normalizedInit && normalizedInit.body !== undefined && normalizedInit.body !== null) {
+    const value = normalizedInit.body;
+    if (typeof value === "string") {
+      body = value;
+    } else if (typeof value === "object") {
+      body = JSON.stringify(value);
+    } else {
+      body = String(value);
+    }
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = Number.isFinite(normalizedInit.timeoutMs) && normalizedInit.timeoutMs > 0 ? normalizedInit.timeoutMs : 60000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  const startedAt = Date.now();
+  try {
+    const resp = await fetch(requestUrl, {
+      method,
+      headers,
+      body,
+      redirect: followRedirects ? "follow" : "manual",
+      signal: controller.signal
+    });
+
+    const { buffer, bytes, truncated } = await readResponseBodyWithLimit(resp, { maxBytes: MAX_RESPONSE_BYTES });
+    const endedAt = Date.now();
+
+    const responseHeaders = {};
+    resp.headers.forEach((value, name) => {
+      responseHeaders[name] = value;
+    });
+
+    return {
+      ok: true,
+      payload: {
+        request: {
+          url: requestUrl,
+          method,
+          headers: headersPairs
+        },
+        response: {
+          ok: resp.ok,
+          status: resp.status,
+          statusText: resp.statusText,
+          url: resp.url,
+          redirected: resp.redirected,
+          headers: responseHeaders,
+          body: buffer.toString("utf8"),
+          bodyBytes: bytes,
+          bodyTruncated: truncated
+        },
+        timing: {
+          startedAt,
+          endedAt,
+          durationMs: endedAt - startedAt
+        }
+      }
+    };
+  } catch (error) {
+    const message =
+      error?.name === "AbortError"
+        ? `network.fetch timed out after ${timeoutMs} ms.`
+        : `network.fetch failed: ${String(error?.message || error)}`;
+    return {
+      ok: false,
+      error: {
+        code: error?.name === "AbortError" ? "network_fetch_timeout" : "network_fetch_io_error",
+        message,
+        retryable: true,
+        details: { url: requestUrl, kind: safeText(error?.name) || "Error" }
+      }
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function readFileForResponse(filePath) {
+  const contentType = guessContentType(filePath);
+  if (contentType.includes("charset=utf-8")) {
+    return { contentType, body: await readFile(filePath, "utf8"), isText: true };
+  }
+  return { contentType, body: await readFile(filePath), isText: false };
+}
+
+async function serveFile(res, filePath, { injectKitBridge = false } = {}) {
+  try {
+    const { contentType, body, isText } = await readFileForResponse(filePath);
+    let outputBody = body;
+    if (injectKitBridge && isText && contentType.startsWith("text/html")) {
+      outputBody = injectHtmlBeforeHeadClose(String(body), buildKitBridgeInjectionScript());
+    }
+    res.writeHead(200, {
+      "Content-Type": contentType,
+      "Cache-Control": "no-store"
+    });
+    res.end(outputBody);
+  } catch (error) {
+    sendText(res, 404, `Not found: ${String(error?.message || error)}`);
+  }
+}
+
+function resolveMountedPath(mountRoot, requestPath) {
+  const clean = requestPath.replace(/^\/+/, "");
+  const fsPath = path.resolve(mountRoot, clean);
+  if (fsPath === mountRoot) {
+    return null;
+  }
+  if (!isWithin(fsPath, mountRoot)) {
+    return null;
+  }
+  return fsPath;
+}
+
+const config = await loadConfig();
+await loadFilestoreIndex();
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || "/", `http://${config.host}:${config.port}`);
+  const pathname = normalizePathname(url.pathname);
+
+  if (pathname === "/api/health") {
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (pathname === "/api/files" && req.method === "GET") {
+    return sendJson(res, 200, { ok: true, files: listFilestoreEntries() });
+  }
+
+  if (pathname === "/api/files" && req.method === "POST") {
+    const headerName = req.headers["x-kitstudio-file-name"];
+    const headerMime = req.headers["x-kitstudio-file-mime"];
+    let name = safeText(Array.isArray(headerName) ? headerName[0] : headerName) || "file";
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // ignore
+    }
+    const mimeType = safeText(Array.isArray(headerMime) ? headerMime[0] : headerMime) || "application/octet-stream";
+
+    const fileId = nextId("file");
+    const filePath = filestorePathForId(fileId);
+
+    try {
+      const bytes = await streamToFile(req, filePath, { maxBytes: MAX_FILE_BYTES });
+      const entry = {
+        fileId,
+        name,
+        mimeType,
+        sizeBytes: bytes,
+        createdAt: new Date().toISOString()
+      };
+      fileIndex[fileId] = entry;
+      await persistFilestoreIndex();
+      return sendJson(res, 200, { ok: true, file: entry });
+    } catch (error) {
+      await rm(filePath, { force: true }).catch(() => {});
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "files_upload_failed",
+          message: String(error?.message || error || "upload failed"),
+          retryable: true,
+          details: { maxBytes: MAX_FILE_BYTES }
+        }
+      });
+    }
+  }
+
+  if (pathname.startsWith("/api/files/")) {
+    const fileId = safeText(pathname.slice("/api/files/".length));
+    if (!fileId) {
+      return sendJson(res, 404, { ok: false, error: { code: "file_not_found", message: "file not found" } });
+    }
+
+    const entry = fileIndex[fileId];
+    const filePath = filestorePathForId(fileId);
+    if (!entry) {
+      return sendJson(res, 404, { ok: false, error: { code: "file_not_found", message: "file not found" } });
+    }
+
+    if (req.method === "DELETE") {
+      delete fileIndex[fileId];
+      await rm(filePath, { force: true }).catch(() => {});
+      await persistFilestoreIndex().catch(() => {});
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "GET") {
+      const stats = await stat(filePath).catch(() => null);
+      if (!stats || !stats.isFile()) {
+        return sendJson(res, 404, { ok: false, error: { code: "file_not_found", message: "file not found" } });
+      }
+      res.writeHead(200, {
+        "Content-Type": safeText(entry.mimeType) || "application/octet-stream",
+        "Cache-Control": "no-store",
+        "Content-Length": String(stats.size),
+        "Content-Disposition": `attachment; filename=\"${String(entry.name || "file").replaceAll("\"", "_")}\"`
+      });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+
+    return sendJson(res, 405, { ok: false, error: { code: "method_not_allowed", message: "method not allowed" } });
+  }
+
+  if (pathname === "/api/network/fetch" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, { maxBytes: 2 * 1024 * 1024 });
+      const result = await performNetworkFetch({ url: body.url, init: body.init });
+      if (!result.ok) {
+        return sendJson(res, 400, result);
+      }
+      return sendJson(res, 200, result);
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "network_fetch_invalid_request",
+          message: String(error?.message || error || "invalid request"),
+          retryable: false
+        }
+      });
+    }
+  }
+
+  if (pathname === "/api/kits") {
+    const kits = await listKits(config.mounts.functionKitsRoot);
+    return sendJson(res, 200, {
+      kits,
+      mounts: {
+        functionKitsRoot: config.mounts.functionKitsRoot,
+        runtimeSdkRoot: config.mounts.runtimeSdkRoot
+      }
+    });
+  }
+
+  if (pathname === "/" || pathname === "/index.html") {
+    return serveFile(res, path.join(REPO_ROOT, "web", "index.html"));
+  }
+
+  if (pathname.startsWith("/web/")) {
+    const localPath = resolveMountedPath(path.join(REPO_ROOT, "web"), pathname.slice("/web/".length));
+    if (!localPath) {
+      return sendText(res, 404, "Not found");
+    }
+    return serveFile(res, localPath);
+  }
+
+  if (pathname.startsWith("/function-kits/")) {
+    const mountRoot = config.mounts.functionKitsRoot;
+    if (!mountRoot) {
+      return sendText(res, 500, "function-kits mount is not configured");
+    }
+    const localPath = resolveMountedPath(mountRoot, pathname.slice("/function-kits/".length));
+    if (!localPath) {
+      return sendText(res, 404, "Not found");
+    }
+
+    const shouldInject =
+      pathname.endsWith(".html") && (url.searchParams.get("__kitstudio") === "1" || url.searchParams.has("__kitstudio"));
+    return serveFile(res, localPath, { injectKitBridge: shouldInject });
+  }
+
+  if (pathname.startsWith("/function-kit-runtime-sdk/")) {
+    const mountRoot = config.mounts.runtimeSdkRoot;
+    if (!mountRoot) {
+      return sendText(res, 500, "runtime sdk mount is not configured");
+    }
+    const localPath = resolveMountedPath(mountRoot, pathname.slice("/function-kit-runtime-sdk/".length));
+    if (!localPath) {
+      return sendText(res, 404, "Not found");
+    }
+    return serveFile(res, localPath);
+  }
+
+  return sendText(res, 404, "Not found");
+});
+
+server.listen(config.port, config.host, () => {
+  const address = server.address();
+  const display =
+    typeof address === "string"
+      ? address
+      : address && typeof address === "object"
+        ? `http://${address.address}:${address.port}/`
+        : `http://${config.host}:${config.port}/`;
+
+  console.log(`[kit-studio] listening: ${display}`);
+  console.log(`[kit-studio] function-kits: ${config.mounts.functionKitsRoot || "(not configured)"}`);
+  console.log(`[kit-studio] runtime-sdk : ${config.mounts.runtimeSdkRoot || "(not configured)"}`);
+});
