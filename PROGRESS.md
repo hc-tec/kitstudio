@@ -31,6 +31,7 @@
   - Network 面板：实现 `network.fetch`（Node 代理 `/api/network/fetch`）+ 请求/响应详情 + 记录列表
   - Files 面板：实现 `files.pick`（桌面文件选择）+ FileStore（`/api/files`）+ `bodyRef.fileId` 可用于上传
   - Tasks 面板：实现 `task.update` / `tasks.sync.request` / `task.cancel`（可取消 `network.fetch`）
+  - `task.cancel` 细节：对 `not_found` / 终态任务返回明确 `task.cancel.ack`
   - Host Simulator 权限约束：对 `context/storage/network/input/panel/settings/ai` 等按 `grantedPermissions` 返回 `permission.denied`
   - UI 质量修正（按 `ui-ux-pro-max`）：
     - Accessibility：`role=tablist/tab/tabpanel`、可见 `:focus-visible`
