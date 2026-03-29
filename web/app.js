@@ -1517,7 +1517,7 @@ function ensurePermission(permission, replyTo) {
 
 async function handleNetworkFetchRequest(envelope, payload) {
   const replyTo = envelope.messageId;
-  const url = safeText(payload?.url);
+  const url = safeText(payload?.url) || safeText(payload?.request?.url);
   const init = isPlainObject(payload?.init) ? payload.init : {};
   const method = safeText(init.method) || "GET";
 
