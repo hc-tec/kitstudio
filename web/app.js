@@ -856,7 +856,7 @@ async function importSessionFromFile(file) {
   const kitId = typeof snapshot.kitId === "string" ? snapshot.kitId : "";
   if (kitId) {
     elements.kitSelect.value = kitId;
-    openKit(kitId, { resetPermissions: false, resetStorage: false, resetLog: false });
+    openKit(kitId, { resetPermissions: false, resetStorage: false, resetLog: false, preserveStorageScope: true });
   }
 }
 
@@ -2150,6 +2150,7 @@ function openKit(kitId) {
   const resetStorage = options.resetStorage !== false;
   const resetLog = options.resetLog !== false;
   const resetSeed = options.resetSeed !== false;
+  const preserveStorageScope = options.preserveStorageScope === true;
 
   state.channelId = `${kitId}-${Date.now()}`;
   state.kitId = kitId;
@@ -2160,15 +2161,18 @@ function openKit(kitId) {
     state.requestedPermissions = [];
     state.grantedPermissions = new Set();
   }
-  if (resetStorage) {
-    const scopeKey = kitStorageScopeKey(kitId);
-    state.storageScopes.activeKey = scopeKey;
-    state.storageScopes.byKey[scopeKey] = {};
-  }
-  if (!resetStorage) {
+  if (preserveStorageScope) {
+    ensureStorageScope(getActiveStorageScopeKey());
+    if (resetStorage) {
+      state.storageScopes.byKey[getActiveStorageScopeKey()] = {};
+    }
+  } else {
     const scopeKey = kitStorageScopeKey(kitId);
     state.storageScopes.activeKey = scopeKey;
     ensureStorageScope(scopeKey);
+    if (resetStorage) {
+      state.storageScopes.byKey[scopeKey] = {};
+    }
   }
   if (resetSeed) {
     state.seed = 0;
