@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T02:46:43+08:00  
+> 更新时间：2026-03-31T04:54:44+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -107,3 +107,17 @@
 
 - E2E 稳定性：
   - 固定使用 `agent-browser@0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 请求不存在版本导致 `ETARGET`：`scripts/e2e.ps1`
+  - Remote Attach 场景新增可视化用例：bridge 模式注入 `binding.invoke` 并截图留证：`scripts/e2e.ps1`
+  - 防止“旧 server 常驻导致 endpoint 404”：E2E 启动前会探测 `GET /api/attach/history`；缺失则自动停止占用端口的旧 KitStudio（仅匹配 `node ... src\\server.mjs`）并拉起新进程：`scripts/e2e.ps1`
+  - 脚本编码修正：`scripts/e2e.ps1` 以 UTF-8 BOM 保存，避免 Windows PowerShell 对 UTF-8 无 BOM 脚本误解码导致解析失败
+
+- Remote Attach（Phase 2：更接近真实宿主）：
+  - 模式：抓包（observe）/ 镜像（tap）/ 桥接（bridge）/ Remote Host（绕过本地 Host Simulator）
+  - 本地镜像：kit 的 `ui->host/host->ui` 会写入 channel（origin=kitstudio:devtools，避免自回环）
+  - 桥接注入：remote 的 `host->ui` 可注入到当前 kit（仅当 envelope.kitId 与当前 kit 匹配）
+  - 证据（截图，已忽略）：`e2e/screenshots/kitstudio-e2e-03b-remote-attach.png`
+
+- Electron Runner（Phase 2）：
+  - 新增 `npm run electron`：Electron 打开 KitStudio（自动拉起 server）
+  - 安全护栏：阻止远程导航/弹窗/权限请求；限制 http(s) 仅允许 devtools origin（并在 Web 侧增加 postMessage origin/source 校验）
+  - 关键落点：`src/electron/main.mjs`、`web/app.js`

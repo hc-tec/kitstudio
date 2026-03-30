@@ -1,4 +1,4 @@
-param(
+﻿param(
   [switch]$Headed
 )
 
@@ -33,6 +33,66 @@ function Wait-HttpOk {
     Start-Sleep -Milliseconds 200
   }
   return $false
+}
+
+function Get-ListeningProcessId {
+  param(
+    [Parameter(Mandatory = $true)][int]$Port
+  )
+  try {
+    $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn -and $conn.OwningProcess) {
+      $pidValue = 0
+      if ([int]::TryParse([string]$conn.OwningProcess, [ref]$pidValue) -and $pidValue -gt 0) {
+        return $pidValue
+      }
+    }
+  } catch {
+    # ignore
+  }
+  return $null
+}
+
+function Get-ProcessCommandLine {
+  param(
+    [Parameter(Mandatory = $true)][int]$ProcessId
+  )
+  try {
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
+    if ($proc -and $null -ne $proc.CommandLine) {
+      return [string]$proc.CommandLine
+    }
+    return ""
+  } catch {
+    return ""
+  }
+}
+
+function Stop-KitStudioServerOnPort {
+  param(
+    [Parameter(Mandatory = $true)][int]$Port
+  )
+
+  $pidValue = Get-ListeningProcessId -Port $Port
+  if (-not $pidValue) {
+    return $false
+  }
+
+  $proc = Get-Process -Id $pidValue -ErrorAction SilentlyContinue
+  if (-not $proc) {
+    return $false
+  }
+
+  $cmdLine = Get-ProcessCommandLine -ProcessId $pidValue
+  $looksLikeKitStudio = ($proc.Name -ieq "node") -and ($cmdLine -match "src\\\\server\\.mjs|server\\.mjs")
+  if (-not $looksLikeKitStudio) {
+    throw "Port $Port is already in use by PID $pidValue ($($proc.Name)). Refusing to kill it automatically. CommandLine=$cmdLine"
+  }
+
+  Write-Host "[kit-studio] e2e: stopping existing server on port $Port (pid=$pidValue)" -ForegroundColor Yellow
+  Stop-Process -Id $pidValue -Force
+  Start-Sleep -Milliseconds 400
+  return $true
 }
 
 function Resolve-AgentBrowserExecutable {
@@ -108,7 +168,16 @@ $serverLogOut = $null
 $serverLogErr = $null
 
 try {
-  if (-not (Test-HttpOk -Url $healthUrl -TimeoutSec 1)) {
+  $healthOk = Test-HttpOk -Url $healthUrl -TimeoutSec 1
+  $attachProbeUrl = "${baseUrl}api/attach/history?channelId=__e2e_probe__&limit=1"
+  $attachOk = $healthOk -and (Test-HttpOk -Url $attachProbeUrl -TimeoutSec 2)
+
+  if (-not $healthOk -or -not $attachOk) {
+    if ($healthOk -and -not $attachOk) {
+      Write-Host "[kit-studio] e2e: existing server is healthy but missing attach endpoints ($attachProbeUrl) → restart" -ForegroundColor Yellow
+      Stop-KitStudioServerOnPort -Port $port | Out-Null
+    }
+
     $startedServer = $true
     New-Item -ItemType Directory -Force .\e2e\logs | Out-Null
     $serverLogOut = (Resolve-Path .\e2e\logs).Path + "\\kitstudio-server.out.log"
@@ -146,6 +215,7 @@ try {
   $shotHome = Join-Path $screenshotDir "kitstudio-e2e-01-home.png"
   $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
   $shotBridge = Join-Path $screenshotDir "kitstudio-e2e-03-bridge-debugger.png"
+  $shotRemoteAttach = Join-Path $screenshotDir "kitstudio-e2e-03b-remote-attach.png"
   $shotHooksObserve = Join-Path $screenshotDir "kitstudio-e2e-04-ime-hooks-observe.png"
   $shotHooksIntercept = Join-Path $screenshotDir "kitstudio-e2e-05-ime-hooks-intercept.png"
   $shotAnnotated = Join-Path $screenshotDir "kitstudio-e2e-99-annotated.png"
@@ -239,6 +309,35 @@ try {
       Start-Sleep -Milliseconds 200
     }
     throw "KitStudio did not complete bridge.ready handshake in time (sessionId stays '-')"
+  }
+
+  function Wait-RemoteAttachConnected {
+    param(
+      [int]$TimeoutSec = 20
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+      $probe = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const status = document.querySelector('#remoteAttachStatus');
+  const text = status ? (status.textContent || '').trim() : '';
+  const disconnect = document.querySelector('#remoteDisconnectButton');
+  return {
+    statusText: text,
+    disconnectDisabled: disconnect ? Boolean(disconnect.disabled) : true
+  };
+})()
+"@
+      $statusText = [string]$probe.statusText
+      if ($statusText -like "已连接*" -or $statusText.Contains("已连接")) {
+        return
+      }
+      if ($statusText -like "连接异常*" -or $statusText.Contains("连接异常")) {
+        throw "Remote Attach connection error: $statusText"
+      }
+      Start-Sleep -Milliseconds 200
+    }
+    throw "Remote Attach did not connect in time (status=$statusText)"
   }
 
   function Wait-DialogClosed {
@@ -436,6 +535,84 @@ try {
   Invoke-AgentBrowser @("click", "#openKitButton") | Out-Null
   Invoke-AgentBrowser @("wait", "iframe#kitFrame[src*='bridge-debugger']") | Out-Null
   $null = Wait-SessionReady
+
+  # Remote Attach bridge: connect to the current session channel and inject a host->ui envelope.
+  Write-Host "[kit-studio] e2e: remote attach bridge inject" -ForegroundColor Cyan
+  $channel = (Invoke-AgentBrowser @("get", "text", "#sessionChannel")).text
+  if (-not $channel -or $channel -eq "-") {
+    throw "sessionChannel missing for remote attach"
+  }
+
+  $channelJson = $channel | ConvertTo-Json -Compress
+  $setRemoteChannel = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const input = document.querySelector('#remoteChannelInput');
+  if (!input) return false;
+  input.value = $channelJson;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()
+"@
+  if (-not $setRemoteChannel) {
+    throw "remoteChannelInput not found"
+  }
+
+  Invoke-AgentBrowser @("select", "#remoteModeSelect", "bridge") | Out-Null
+
+  Invoke-AgentBrowser @("click", "#remoteConnectButton") | Out-Null
+  Wait-RemoteAttachConnected
+
+  $remoteText = "hello-from-remote"
+  $attachPayload = @{
+    channelId = $channel
+    direction = "host->ui"
+    origin = "e2e"
+    envelope = @{
+      version = "1.0.0"
+      messageId = "e2e-remote-binding-invoke"
+      kitId = "bridge-debugger"
+      surface = "panel"
+      source = "host-adapter"
+      target = "function-kit-ui"
+      type = "binding.invoke"
+      payload = @{
+        trigger = "remote.attach"
+        binding = @{
+          id = "clipboard.text"
+          title = "Clipboard Text (Remote)"
+        }
+        clipboardText = $remoteText
+        context = @{
+          selectedText = "remote_selected"
+          sourcePackage = "remote_e2e"
+        }
+      }
+    }
+  } | ConvertTo-Json -Depth 20 -Compress
+
+  Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri "${baseUrl}api/attach/envelope" -ContentType "application/json" -Body $attachPayload | Out-Null
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $remoteInjected = $false
+  while ((Get-Date) -lt $deadline) {
+    $remoteInjected = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const v = doc && doc.querySelector('#bindingClipboardText');
+  const t = v ? (v.textContent || '').trim() : '';
+  return t.includes($($remoteText | ConvertTo-Json -Compress));
+})()
+"@
+    if ($remoteInjected) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $remoteInjected) {
+    throw "remote attach injection did not update bindingClipboardText"
+  }
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotRemoteAttach) | Out-Null
 
   Write-Host "[kit-studio] e2e: simulate binding.invoke" -ForegroundColor Cyan
   Invoke-AgentBrowser @("scrollintoview", "#simulateBindingInvokeButton") | Out-Null

@@ -759,6 +759,9 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      const origin = safeText(body.origin) || null;
+      const clientId = safeText(body.clientId) || null;
+
       attachEventSeq += 1;
       const event = {
         eventId: nextId("attach"),
@@ -766,6 +769,8 @@ const server = http.createServer(async (req, res) => {
         receivedAt: new Date().toISOString(),
         receivedAtEpochMs: Date.now(),
         channelId,
+        origin,
+        clientId,
         direction,
         envelope
       };

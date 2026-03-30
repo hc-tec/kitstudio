@@ -15,6 +15,20 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 
 - `http://127.0.0.1:39001/`
 
+## Electron（Phase 2 Runner）
+
+> 说明：Electron 版本更接近“微信开发者工具”形态，并附带基础安全护栏（阻止远程导航/弹窗/权限请求、限制请求 origin）。
+
+```powershell
+cd TODO/ime-research/repos/kit-studio
+npm install
+npm run electron
+```
+
+可选：
+
+- 指定 Node 启动 server：`$env:KITSTUDIO_NODE="C:\\Program Files\\nodejs\\node.exe"`
+
 ## UI（shadcn/ui + 主题）
 
 - UI 使用 shadcn/ui 风格（Tailwind + CSS variables tokens），并支持 Light / Dark / System 主题切换（右上角「主题」）。
@@ -36,6 +50,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 
 - 左侧 `Remote Attach` 输入 `channel` 并连接后，会通过 SSE 订阅：`GET /api/attach/stream?channelId=<channel>`
 - 连接时会自动拉取最近 history（limit=200），并按 `eventId` 去重；日志时间戳使用 `receivedAtEpochMs`（更贴近真实发生时间）。
+- Remote Attach `mode`：
+  - `抓包（只看）`：只写入 Inspector
+  - `镜像（kit→remote）`：把本地 kit 的 `ui->host/host->ui` 写入 channel（供远端订阅）
+  - `桥接（kit↔remote）`：在镜像基础上，把 remote 的 `host->ui` 注入到当前 kit
+  - `Remote Host`：绕过本地 Host Simulator（除 `bridge.ready` 外不再响应），由远端宿主负责回包
 - 外部宿主可推送 envelopes：`POST /api/attach/envelope`（body: `{ channelId, direction, envelope }`）
 
 ## 端到端测试（agent-browser / vercel-labs）
@@ -57,6 +76,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - 为避免 Windows PowerShell 捕获输出导致 agent-browser daemon 首次启动卡住，脚本内部通过 `cmd.exe` 重定向输出文件来读取 `--json` 结果（详见 `e2e/logs/`，已忽略）。
 - kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
 - agent-browser 版本默认固定为 `0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 因上游版本缺失报 `ETARGET`。
+- 若 `39001` 端口已有旧 KitStudio 常驻（但缺少新 endpoint），脚本会探测 `GET /api/attach/history` 并自动重启旧进程（仅匹配 `node ... src\\server.mjs`）。
+- `scripts/e2e.ps1` 含中文提示，需以 UTF-8 BOM 保存以兼容 Windows PowerShell（仓库内已处理）。
 - 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser@0.23.0 install`
 - 当前覆盖：
   - `file-upload-lab`：`files.pick` + `network.fetch(bodyRef)`

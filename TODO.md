@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-30T21:08:54+08:00
+> 更新时间：2026-03-31T04:54:44+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -51,14 +51,20 @@
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 
-- [ ] Runner 升级为 Electron（更接近“微信开发者工具”形态）
+- [x] Runner 升级为 Electron（更接近“微信开发者工具”形态）
+  - [x] `npm run electron`：自动拉起 server 并加载 `http://127.0.0.1:39001/`
 - [ ] Remote Attach：
   - [x] HTTP/SSE 骨架：`/api/attach/envelope` + `/api/attach/stream` + DevTools UI 订阅（用于抓包/验收）
   - [x] Attach 体验增强：连接后自动拉取 history + eventId 去重 + 保留 receivedAt 时间戳
+  - [x] Attach 模式：抓包（observe）/ 镜像（tap）/ 桥接（bridge）/ Remote Host（绕过本地 Host Simulator）
+  - [x] 桥接注入：remote 的 `host->ui` envelopes 可注入到当前 kit（同 kitId 才注入）
+  - [x] 镜像输出：本地 kit 的 `ui->host/host->ui` 会写入 channel（origin=kitstudio:devtools，避免自回环）
   - [ ] Android/Windows 宿主可把 envelopes 推到 KitStudio（WebSocket/HTTP）
   - [ ] KitStudio 可作为“桥接抓包中心”
 - [ ] 安全模型补齐：
-  - [ ] 禁止远程导航、下载、弹窗、权限请求
+  - [x] Electron 安全护栏：阻止远程导航/弹窗/权限请求；限制 http(s) 仅允许 devtools origin
+  - [x] Web 端基础护栏：仅接受来自 kit iframe 的同源 postMessage（origin+source 校验）
+  - [ ] 禁止远程下载（进一步细分：允许导出会话，禁止 kit 下载）
   - [ ] 可配置 allowlist（origin、能力、kitId）
 
 ## 约定

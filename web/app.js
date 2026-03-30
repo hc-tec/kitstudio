@@ -24,6 +24,8 @@ const elements = {
   remoteConnectButton: document.getElementById("remoteConnectButton"),
   remoteDisconnectButton: document.getElementById("remoteDisconnectButton"),
   remoteAttachStatus: document.getElementById("remoteAttachStatus"),
+  remoteModeSelect: document.getElementById("remoteModeSelect"),
+  remoteAttachModeHint: document.getElementById("remoteAttachModeHint"),
   permissionsList: document.getElementById("permissionsList"),
   grantAllButton: document.getElementById("grantAllButton"),
   revokeAllButton: document.getElementById("revokeAllButton"),
@@ -81,6 +83,8 @@ const RUNNER_PRESET_STORAGE_KEY = "kitstudio.runnerPreset";
 const RUNNER_SCALE_STORAGE_KEY = "kitstudio.runnerScale";
 const KEYBOARD_MOCK_STORAGE_KEY = "kitstudio.keyboardMock";
 const REMOTE_ATTACH_CHANNEL_STORAGE_KEY = "kitstudio.remoteAttach.channelId";
+const REMOTE_ATTACH_MODE_STORAGE_KEY = "kitstudio.remoteAttach.mode";
+const REMOTE_ATTACH_ORIGIN_DEVTOOLS = "kitstudio:devtools";
 
 function nowIso() {
   return new Date().toISOString();
@@ -522,6 +526,14 @@ function normalizeRemoteAttachChannel(value) {
   return text.length > 160 ? text.slice(0, 160) : text;
 }
 
+function normalizeRemoteAttachMode(value) {
+  const text = safeText(value);
+  if (text === "observe" || text === "tap" || text === "bridge" || text === "remote-host") {
+    return text;
+  }
+  return null;
+}
+
 function getRemoteAttachChannelPreference() {
   try {
     const stored = normalizeRemoteAttachChannel(localStorage.getItem(REMOTE_ATTACH_CHANNEL_STORAGE_KEY));
@@ -532,6 +544,18 @@ function getRemoteAttachChannelPreference() {
     // ignore
   }
   return null;
+}
+
+function getRemoteAttachModePreference() {
+  try {
+    const stored = normalizeRemoteAttachMode(localStorage.getItem(REMOTE_ATTACH_MODE_STORAGE_KEY));
+    if (stored) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+  return "observe";
 }
 
 function persistRemoteAttachChannel(channelId) {
@@ -546,9 +570,130 @@ function persistRemoteAttachChannel(channelId) {
   }
 }
 
+function persistRemoteAttachMode(mode) {
+  const normalized = normalizeRemoteAttachMode(mode);
+  if (!normalized) {
+    return;
+  }
+  try {
+    localStorage.setItem(REMOTE_ATTACH_MODE_STORAGE_KEY, normalized);
+  } catch {
+    // ignore
+  }
+}
+
+function shouldMirrorLocalTraffic() {
+  const mode = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
+  return mode === "tap" || mode === "bridge" || mode === "remote-host";
+}
+
+function shouldInjectRemoteHostTraffic() {
+  const mode = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
+  return mode === "bridge" || mode === "remote-host";
+}
+
+function shouldBypassLocalHostSimulator(envelopeType) {
+  const mode = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
+  if (mode !== "remote-host") {
+    return false;
+  }
+  const type = safeText(envelopeType);
+  return Boolean(type) && type !== "bridge.ready";
+}
+
+function getActiveRemoteAttachChannelId() {
+  return (
+    normalizeRemoteAttachChannel(state.remoteAttach.channelId) ||
+    normalizeRemoteAttachChannel(elements.remoteChannelInput?.value) ||
+    null
+  );
+}
+
+async function postRemoteAttachEnvelope({ channelId, direction, envelope, origin = null } = {}) {
+  const normalizedChannelId = normalizeRemoteAttachChannel(channelId);
+  const normalizedDirection = direction === "ui->host" || direction === "host->ui" ? direction : null;
+
+  if (!normalizedChannelId || !normalizedDirection || !isPlainObject(envelope)) {
+    return { ok: false };
+  }
+
+  const payload = {
+    channelId: normalizedChannelId,
+    direction: normalizedDirection,
+    envelope
+  };
+  if (origin) {
+    payload.origin = safeText(origin);
+  }
+
+  try {
+    const resp = await fetch("/api/attach/envelope", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+    return { ok: resp.ok, status: resp.status };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function mirrorEnvelopeToRemote(direction, envelope) {
+  if (!shouldMirrorLocalTraffic()) {
+    return;
+  }
+
+  const channelId = getActiveRemoteAttachChannelId();
+  if (!channelId) {
+    return;
+  }
+
+  void postRemoteAttachEnvelope({
+    channelId,
+    direction,
+    envelope,
+    origin: REMOTE_ATTACH_ORIGIN_DEVTOOLS
+  });
+}
+
 function setRemoteAttachStatus(status, { error = null } = {}) {
   state.remoteAttach.status = status;
   state.remoteAttach.lastError = error;
+  updateRemoteAttachUi();
+}
+
+function applyRemoteAttachMode(mode, { persist = true } = {}) {
+  const resolved = normalizeRemoteAttachMode(mode) || "observe";
+  const current = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
+
+  if (resolved === current) {
+    return;
+  }
+
+  if (resolved === "remote-host") {
+    const ok = confirm(
+      "Remote Host 模式会绕过本地 Host Simulator（除 bridge.ready 外不再响应）。\n\n" +
+        "这会让 kit 的请求依赖远端宿主回包；若远端未接线，kit 可能卡住。\n\n" +
+        "是否继续？"
+    );
+    if (!ok) {
+      if (elements.remoteModeSelect) {
+        elements.remoteModeSelect.value = current;
+      }
+      return;
+    }
+  }
+
+  state.remoteAttach.mode = resolved;
+  if (elements.remoteModeSelect) {
+    elements.remoteModeSelect.value = resolved;
+  }
+  if (persist) {
+    persistRemoteAttachMode(resolved);
+  }
   updateRemoteAttachUi();
 }
 
@@ -560,6 +705,7 @@ function updateRemoteAttachUi() {
   const channelId = state.remoteAttach.channelId || normalizeRemoteAttachChannel(elements.remoteChannelInput?.value) || "-";
   const connected = state.remoteAttach.connected === true;
   const status = safeText(state.remoteAttach.status) || (connected ? "connected" : "disconnected");
+  const mode = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
 
   if (elements.remoteConnectButton) {
     elements.remoteConnectButton.disabled = connected || status === "connecting";
@@ -570,23 +716,41 @@ function updateRemoteAttachUi() {
   if (elements.remoteChannelInput) {
     elements.remoteChannelInput.disabled = connected || status === "connecting";
   }
+  if (elements.remoteModeSelect) {
+    elements.remoteModeSelect.value = mode;
+  }
+
+  if (elements.remoteAttachModeHint) {
+    if (mode === "observe") {
+      elements.remoteAttachModeHint.textContent = "提示：抓包只进入 Inspector，不会影响当前 kit。";
+    } else if (mode === "tap") {
+      elements.remoteAttachModeHint.textContent =
+        "提示：镜像会把本地 kit↔host 的 envelopes 写入 channel（远端可订阅），但不会影响本地 Host Simulator。";
+    } else if (mode === "bridge") {
+      elements.remoteAttachModeHint.textContent =
+        "提示：桥接会在镜像基础上，把 remote 的 host→ui 注入到当前 kit（同 channel 才注入）。";
+    } else {
+      elements.remoteAttachModeHint.textContent =
+        "提示：Remote Host 模式会绕过本地 Host Simulator（除 bridge.ready 外不再响应），需要远端宿主回包。";
+    }
+  }
 
   const base = "GET /api/attach/stream · POST /api/attach/envelope";
   if (status === "connecting") {
-    elements.remoteAttachStatus.textContent = `连接中（channel=${channelId}） · ${base}`;
+    elements.remoteAttachStatus.textContent = `连接中（channel=${channelId} · mode=${mode}） · ${base}`;
     return;
   }
   if (connected) {
-    elements.remoteAttachStatus.textContent = `已连接（channel=${channelId}） · ${base}`;
+    elements.remoteAttachStatus.textContent = `已连接（channel=${channelId} · mode=${mode}） · ${base}`;
     return;
   }
   if (status === "error") {
     const errorText = safeText(state.remoteAttach.lastError) || "unknown";
-    elements.remoteAttachStatus.textContent = `连接异常（channel=${channelId}） · ${errorText} · ${base}`;
+    elements.remoteAttachStatus.textContent = `连接异常（channel=${channelId} · mode=${mode}） · ${errorText} · ${base}`;
     return;
   }
 
-  elements.remoteAttachStatus.textContent = `未连接 · ${base}`;
+  elements.remoteAttachStatus.textContent = `未连接（mode=${mode}） · ${base}`;
 }
 
 function disconnectRemoteAttach() {
@@ -678,6 +842,11 @@ function logRemoteAttachEvent(event, { origin = "remote-attach" } = {}) {
     return;
   }
 
+  const eventOrigin = safeText(event?.origin);
+  if (eventOrigin === REMOTE_ATTACH_ORIGIN_DEVTOOLS) {
+    return;
+  }
+
   const eventId = safeText(event?.eventId);
   if (eventId) {
     if (state.remoteAttach.seenEventIds.has(eventId)) {
@@ -687,17 +856,36 @@ function logRemoteAttachEvent(event, { origin = "remote-attach" } = {}) {
   }
 
   const at = Number.isFinite(event?.receivedAtEpochMs) ? event.receivedAtEpochMs : Date.now();
+  const originLabel = eventOrigin ? `${origin} · ${eventOrigin}` : origin;
   logEnvelope(direction, envelope, {
     at,
-    origin,
+    origin: originLabel,
     channelId: safeText(event?.channelId) || state.remoteAttach.channelId || null,
     eventId: eventId || null,
     seq: Number.isFinite(event?.seq) ? event.seq : null
   });
+
+  if (direction === "host->ui" && shouldInjectRemoteHostTraffic()) {
+    if (envelope.version && envelope.version !== PROTOCOL_VERSION) {
+      return;
+    }
+    if (safeText(envelope.target) && safeText(envelope.target) !== "function-kit-ui") {
+      return;
+    }
+    if (safeText(envelope.kitId) && safeText(state.kitId) && safeText(envelope.kitId) !== safeText(state.kitId)) {
+      return;
+    }
+    postToKit(envelope, { log: false, mirror: false });
+  }
 }
 
 function initRemoteAttachControls() {
-  if (!elements.remoteChannelInput || !elements.remoteConnectButton || !elements.remoteDisconnectButton) {
+  if (
+    !elements.remoteChannelInput ||
+    !elements.remoteConnectButton ||
+    !elements.remoteDisconnectButton ||
+    !elements.remoteModeSelect
+  ) {
     return;
   }
 
@@ -707,10 +895,15 @@ function initRemoteAttachControls() {
     state.remoteAttach.channelId = stored;
   }
 
+  const storedMode = getRemoteAttachModePreference();
+  state.remoteAttach.mode = storedMode;
+  elements.remoteModeSelect.value = storedMode;
+
   updateRemoteAttachUi();
 
   elements.remoteConnectButton.addEventListener("click", () => connectRemoteAttach(elements.remoteChannelInput.value));
   elements.remoteDisconnectButton.addEventListener("click", () => disconnectRemoteAttach());
+  elements.remoteModeSelect.addEventListener("change", () => applyRemoteAttachMode(elements.remoteModeSelect.value, { persist: true }));
 }
 
 function defaultContext() {
@@ -751,6 +944,7 @@ const state = {
   surface: null,
   sessionId: null,
   remoteAttach: {
+    mode: "observe",
     status: "disconnected",
     channelId: null,
     connected: false,
@@ -1545,13 +1739,24 @@ function buildHostEnvelope(type, payload = {}, extra = {}) {
   };
 }
 
-function postToKit(envelope) {
+function postToKit(envelope, { log = true, mirror = true, logMeta = null } = {}) {
   if (!state.channelId || !elements.kitFrame.contentWindow) {
     return;
   }
   const wrapped = { channelId: state.channelId, [WRAPPER_KEY]: envelope };
   elements.kitFrame.contentWindow.postMessage(wrapped, window.location.origin);
-  logEnvelope("host->ui", envelope);
+
+  if (mirror) {
+    mirrorEnvelopeToRemote("host->ui", envelope);
+  }
+
+  if (log) {
+    if (logMeta && typeof logMeta === "object") {
+      logEnvelope("host->ui", envelope, logMeta);
+    } else {
+      logEnvelope("host->ui", envelope);
+    }
+  }
 }
 
 function updatePermissionsUi() {
@@ -2820,6 +3025,12 @@ function handleUiEnvelope(envelope) {
     return;
   }
 
+  mirrorEnvelopeToRemote("ui->host", envelope);
+
+  if (shouldBypassLocalHostSimulator(envelope.type)) {
+    return;
+  }
+
   if (tryHandleWithFixture(envelope)) {
     return;
   }
@@ -3521,8 +3732,14 @@ async function bootstrap() {
   });
 
   window.addEventListener("message", (event) => {
+    if (!event || event.origin !== window.location.origin) {
+      return;
+    }
     const data = event && event.data;
     if (!data || data.channelId !== state.channelId) {
+      return;
+    }
+    if (event.source && elements.kitFrame?.contentWindow && event.source !== elements.kitFrame.contentWindow) {
       return;
     }
     const envelope = data[WRAPPER_KEY];

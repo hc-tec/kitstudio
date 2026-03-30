@@ -140,6 +140,22 @@
             </button>
           </div>
           <div id="remoteAttachStatus" class="hint mono">未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
+          <div class="row row--tight">
+            <label class="inline">
+              <span class="muted whitespace-nowrap">mode</span>
+              <select
+                id="remoteModeSelect"
+                class="h-8 w-auto rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Remote attach mode"
+              >
+                <option value="observe">抓包（只看）</option>
+                <option value="tap">镜像（kit→remote）</option>
+                <option value="bridge">桥接（kit↔remote）</option>
+                <option value="remote-host">Remote Host（绕过本地模拟器）</option>
+              </select>
+            </label>
+          </div>
+          <div id="remoteAttachModeHint" class="hint">提示：抓包只进入 Inspector；桥接会把 remote 的 host→ui 注入到当前 kit。</div>
         </article>
 
         <article class="card">
