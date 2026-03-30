@@ -12,6 +12,7 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 
 let fileIndex = {};
+let lastE2EEcho = null;
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -600,6 +601,43 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/health") {
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (pathname === "/api/e2e/echo/last") {
+    if (req.method === "DELETE") {
+      lastE2EEcho = null;
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 200, { ok: true, last: lastE2EEcho });
+  }
+
+  if (pathname === "/api/e2e/echo") {
+    const headerContentType = req.headers["content-type"];
+    const contentType = safeText(Array.isArray(headerContentType) ? headerContentType[0] : headerContentType) || null;
+    try {
+      const body = await readRequestBody(req, { maxBytes: MAX_FILE_BYTES });
+      lastE2EEcho = {
+        at: new Date().toISOString(),
+        method: req.method || "GET",
+        contentType,
+        bodyBytes: body.length
+      };
+      return sendJson(res, 200, {
+        ok: true,
+        method: req.method || "GET",
+        contentType,
+        bodyBytes: body.length
+      });
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "e2e_echo_failed",
+          message: String(error?.message || error || "e2e echo failed"),
+          retryable: false
+        }
+      });
+    }
   }
 
   if (pathname === "/api/files" && req.method === "GET") {

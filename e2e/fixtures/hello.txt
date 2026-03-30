@@ -1,0 +1,2 @@
+Hello from KitStudio E2E fixture.
+Line2: 1234567890

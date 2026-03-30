@@ -15,6 +15,26 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 
 - `http://127.0.0.1:39001/`
 
+## 端到端测试（agent-browser / vercel-labs）
+
+```powershell
+cd TODO/ime-research/repos/kit-studio
+powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1
+```
+
+可视化（有头浏览器，便于调试）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
+```
+
+说明：
+
+- 本脚本按 `vercel-labs/agent-browser` README 的 CLI 工作流跑 E2E（`open/wait/select/click/upload/get/eval`）。
+- 为避免 Windows PowerShell 捕获输出导致 agent-browser daemon 首次启动卡住，脚本内部通过 `cmd.exe` 重定向输出文件来读取 `--json` 结果（详见 `e2e/logs/`，已忽略）。
+- kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
+- 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser install`
+
 ## 默认挂载
 
 `kitstudio.config.json` 默认挂载当前 workspace 的：

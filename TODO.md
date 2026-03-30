@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-30T00:00:00+08:00
+> 更新时间：2026-03-30T19:34:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -38,6 +38,7 @@
   - [x] `files.pick`：桌面文件选择 + FileStore（`bodyRef.fileId`）
 - [x] Tasks 面板：
   - [x] `task.update` / `tasks.sync` / `task.cancel` 可视化 + 可取消 `network.fetch`
+- [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖 `file-upload-lab` 的 `files.pick` + `network.fetch bodyRef` 闭环（脚本：`scripts/e2e.ps1`）
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 

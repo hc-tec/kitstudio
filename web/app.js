@@ -1515,6 +1515,29 @@ function ensurePermission(permission, replyTo) {
   return false;
 }
 
+async function loadRuntimePermissionsFromManifest(kitId) {
+  const resolvedKitId = safeText(kitId);
+  if (!resolvedKitId) {
+    return [];
+  }
+  try {
+    const resp = await fetch(`/function-kits/${encodeURIComponent(resolvedKitId)}/manifest.json`, { cache: "no-store" });
+    if (!resp.ok) {
+      return [];
+    }
+    const manifest = await resp.json();
+    if (!manifest || typeof manifest !== "object") {
+      return [];
+    }
+    const perms = Array.isArray(manifest.runtimePermissions)
+      ? manifest.runtimePermissions.map((entry) => safeText(entry)).filter(Boolean)
+      : [];
+    return perms;
+  } catch {
+    return [];
+  }
+}
+
 async function handleNetworkFetchRequest(envelope, payload) {
   const replyTo = envelope.messageId;
   const url = safeText(payload?.url) || safeText(payload?.request?.url);
@@ -1907,10 +1930,13 @@ function handleUiEnvelope(envelope) {
 
   switch (type) {
     case "bridge.ready": {
-      const requested = Array.isArray(payload.requestedPermissions) ? payload.requestedPermissions : [];
-      state.requestedPermissions = requested.slice();
+      const requestedFromPayload = Array.isArray(payload.requestedPermissions)
+        ? payload.requestedPermissions.map((entry) => safeText(entry)).filter(Boolean)
+        : [];
+      const requested = requestedFromPayload.length ? requestedFromPayload : state.requestedPermissions;
+      state.requestedPermissions = Array.isArray(requested) ? requested.slice() : [];
       if (state.grantedPermissions.size === 0) {
-        requested.forEach((p) => state.grantedPermissions.add(p));
+        state.requestedPermissions.forEach((p) => state.grantedPermissions.add(p));
       }
       updatePermissionsUi();
 
@@ -2160,6 +2186,17 @@ function openKit(kitId) {
   if (resetPermissions) {
     state.requestedPermissions = [];
     state.grantedPermissions = new Set();
+
+    loadRuntimePermissionsFromManifest(kitId).then((perms) => {
+      if (state.kitId !== kitId || !Array.isArray(perms) || perms.length === 0) {
+        return;
+      }
+      state.requestedPermissions = perms.slice();
+      if (state.grantedPermissions.size === 0) {
+        perms.forEach((p) => state.grantedPermissions.add(p));
+      }
+      updatePermissionsUi();
+    });
   }
   if (preserveStorageScope) {
     ensureStorageScope(getActiveStorageScopeKey());
