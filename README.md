@@ -50,6 +50,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - 为避免 Windows PowerShell 捕获输出导致 agent-browser daemon 首次启动卡住，脚本内部通过 `cmd.exe` 重定向输出文件来读取 `--json` 结果（详见 `e2e/logs/`，已忽略）。
 - kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
 - 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser install`
+- 当前覆盖：
+  - `file-upload-lab`：`files.pick` + `network.fetch(bodyRef)`
+  - `bridge-debugger`：模拟 `binding.invoke`
+  - `ime-hooks`：`input.observe.best_effort` + `send.intercept.ime_action`（含 intent→result→宿主落地）
+- 截图输出：`e2e/screenshots/kitstudio-e2e*.png`（包含 `kitstudio-e2e-99-annotated.png` 的可视化标注截图）
 
 ## 默认挂载
 

@@ -71,3 +71,19 @@
   - 宿主主动事件：新增按钮模拟 `binding.invoke` 与 `send.intercept.ime_action.intent`，用于 `bridge-debugger` 这类 kit 的事件验收：`web/index.html`、`web/app.js`
 
 下一步：见 `TODO.md` 的 Phase 1。
+
+## 2026-03-31
+
+- Host Simulator（协议贴近度）：
+  - `context.sync` 的 context 快照补齐 `selectionStart/selectionEnd/beforeCursor/selectedText/afterCursor/preeditText`（用于 `ime-hooks` 可视化）。
+  - `send.intercept.ime_action`：
+    - 记录 register 状态，仅在已注册时允许发 intent（更贴近真实宿主）。
+    - intent→result 相关联：收到 `send.intercept.ime_action.result(replyTo=intent.messageId)` 后，宿主会将动作落地到 `Target Input`（allow 才落地），并触发 observe 的 `context.sync`。
+    - 超时策略：intent 5s 未回包 → 默认 allow 并落地（用于避免“卡死”）。
+
+- E2E（可视化证据加强）：
+  - `scripts/e2e.ps1` 现在会输出多张截图（含 `--annotate`），并覆盖：
+    - `file-upload-lab`：files.pick + network.fetch(bodyRef)
+    - `bridge-debugger`：binding.invoke
+    - `ime-hooks`：observe + intercept（含 intent→result→落地）
+  - 截图目录：`e2e/screenshots/`（已忽略，用于人工验收）。

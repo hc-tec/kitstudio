@@ -137,7 +137,19 @@ try {
   $fixtureSize = (Get-Item -LiteralPath $fixturePath).Length
 
   New-Item -ItemType Directory -Force .\e2e\screenshots | Out-Null
-  $screenshotPath = (Resolve-Path .\e2e\screenshots).Path + "\\kitstudio-e2e.png"
+  $screenshotDir = (Resolve-Path .\e2e\screenshots).Path
+
+  Get-ChildItem -LiteralPath $screenshotDir -Filter "kitstudio-e2e*.png" -ErrorAction SilentlyContinue | ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+  }
+
+  $shotHome = Join-Path $screenshotDir "kitstudio-e2e-01-home.png"
+  $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
+  $shotBridge = Join-Path $screenshotDir "kitstudio-e2e-03-bridge-debugger.png"
+  $shotHooksObserve = Join-Path $screenshotDir "kitstudio-e2e-04-ime-hooks-observe.png"
+  $shotHooksIntercept = Join-Path $screenshotDir "kitstudio-e2e-05-ime-hooks-intercept.png"
+  $shotAnnotated = Join-Path $screenshotDir "kitstudio-e2e-99-annotated.png"
+  $screenshotPath = Join-Path $screenshotDir "kitstudio-e2e.png"
 
   function Invoke-AgentBrowser {
     param(
@@ -282,7 +294,12 @@ try {
   Invoke-AgentBrowser @("open", $baseUrl) | Out-Null
   Write-Host "[kit-studio] e2e: KitStudio loaded" -ForegroundColor Cyan
   Invoke-AgentBrowser @("wait", "#kitSelect") | Out-Null
+  Invoke-AgentBrowser @("wait", "#runnerPresetSelect") | Out-Null
+  Invoke-AgentBrowser @("select", "#runnerPresetSelect", "ime-panel") | Out-Null
   Write-Host "[kit-studio] e2e: kit selector ready" -ForegroundColor Cyan
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotHome) | Out-Null
 
   Write-Host "[kit-studio] e2e: open kit file-upload-lab" -ForegroundColor Cyan
   Invoke-AgentBrowser @("select", "#kitSelect", "file-upload-lab") | Out-Null
@@ -410,6 +427,197 @@ try {
   }
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotUpload) | Out-Null
+
+  Write-Host "[kit-studio] e2e: open kit bridge-debugger" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("select", "#kitSelect", "bridge-debugger") | Out-Null
+  Invoke-AgentBrowser @("click", "#openKitButton") | Out-Null
+  Invoke-AgentBrowser @("wait", "iframe#kitFrame[src*='bridge-debugger']") | Out-Null
+  $null = Wait-SessionReady
+
+  Write-Host "[kit-studio] e2e: simulate binding.invoke" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("scrollintoview", "#simulateBindingInvokeButton") | Out-Null
+  Invoke-AgentBrowser @("click", "#simulateBindingInvokeButton") | Out-Null
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $bindingOk = $false
+  while ((Get-Date) -lt $deadline) {
+    $bindingOk = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const v = doc && doc.querySelector('#bindingClipboardText');
+  const t = v ? (v.textContent || '').trim() : '';
+  return Boolean(t && t !== '-');
+})()
+"@
+    if ($bindingOk) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $bindingOk) {
+    throw "bridge-debugger did not receive binding.invoke (bindingClipboardText stays '-')"
+  }
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotBridge) | Out-Null
+
+  Write-Host "[kit-studio] e2e: open kit ime-hooks" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("select", "#kitSelect", "ime-hooks") | Out-Null
+  Invoke-AgentBrowser @("click", "#openKitButton") | Out-Null
+  Invoke-AgentBrowser @("wait", "iframe#kitFrame[src*='ime-hooks']") | Out-Null
+  $null = Wait-SessionReady
+
+  Write-Host "[kit-studio] e2e: start observe + push target input change" -ForegroundColor Cyan
+  $ready = $false
+  $deadline = (Get-Date).AddSeconds(20)
+  while ((Get-Date) -lt $deadline) {
+    $ready = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  return Boolean(doc && doc.querySelector('#startObserveButton'));
+})()
+"@
+    if ($ready) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $ready) {
+    throw "ime-hooks iframe did not become ready (#startObserveButton missing)"
+  }
+
+  $clickedObserve = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#startObserveButton');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+  if (-not $clickedObserve) {
+    throw "startObserveButton not found in ime-hooks iframe"
+  }
+
+  $setTarget = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const ta = document.querySelector('#targetInput');
+  if (!ta) return false;
+  ta.value = 'hello-from-e2e';
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()
+"@
+  if (-not $setTarget) {
+    throw "failed to set #targetInput"
+  }
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $observeMetaOk = $false
+  while ((Get-Date) -lt $deadline) {
+    $observeMetaOk = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const meta = doc && doc.querySelector('#contextMeta');
+  const text = meta ? (meta.textContent || '') : '';
+  return text.includes('observe=bestEffort') || text.includes('input.observe.best_effort');
+})()
+"@
+    if ($observeMetaOk) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $observeMetaOk) {
+    throw "ime-hooks did not receive observe meta in contextMeta"
+  }
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotHooksObserve) | Out-Null
+
+  Write-Host "[kit-studio] e2e: register intercept + simulate intent" -ForegroundColor Cyan
+  $clickedInterceptTab = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const tab = doc && doc.querySelector('.tab[data-view-trigger=\"intercept\"]');
+  if (!tab) return false;
+  tab.click();
+  return true;
+})()
+"@
+  if (-not $clickedInterceptTab) {
+    throw "ime-hooks intercept tab not found"
+  }
+
+  $clickedRegister = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#registerInterceptButton');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+  if (-not $clickedRegister) {
+    throw "ime-hooks registerInterceptButton not found"
+  }
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $registered = $false
+  while ((Get-Date) -lt $deadline) {
+    $registered = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const badge = doc && doc.querySelector('#interceptBadge');
+  const cls = badge ? (badge.className || '') : '';
+  return cls.includes('badge--warning');
+})()
+"@
+    if ($registered) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $registered) {
+    throw "ime-hooks intercept did not become registered in time"
+  }
+
+  $before = (Invoke-AgentBrowser @("get", "value", "#targetInput")).value
+  $beforeLen = if ($before) { $before.Length } else { 0 }
+
+  Invoke-AgentBrowser @("scrollintoview", "#simulateImeIntentButton") | Out-Null
+  Invoke-AgentBrowser @("click", "#simulateImeIntentButton") | Out-Null
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $decisionOk = $false
+  while ((Get-Date) -lt $deadline) {
+    $decisionOk = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const badge = doc && doc.querySelector('#lastDecisionBadge');
+  const cls = badge ? (badge.className || '') : '';
+  return Boolean(cls) && !cls.includes('badge--muted');
+})()
+"@
+    if ($decisionOk) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $decisionOk) {
+    throw "ime-hooks did not render intercept decision in time"
+  }
+
+  $after = (Invoke-AgentBrowser @("get", "value", "#targetInput")).value
+  $afterLen = if ($after) { $after.Length } else { 0 }
+  if ($afterLen -le $beforeLen) {
+    throw "simulate intent did not apply to targetInput (length did not increase)"
+  }
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotHooksIntercept) | Out-Null
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", "--annotate", $shotAnnotated) | Out-Null
   Invoke-AgentBrowser @("screenshot", $screenshotPath) | Out-Null
 
   Write-Host "[kit-studio] e2e PASS" -ForegroundColor Green

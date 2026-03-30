@@ -39,6 +39,7 @@
 - [x] Tasks 面板：
   - [x] `task.update` / `tasks.sync` / `task.cancel` 可视化 + 可取消 `network.fetch`
 - [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖 `file-upload-lab` 的 `files.pick` + `network.fetch bodyRef` 闭环（脚本：`scripts/e2e.ps1`）
+- [x] E2E 扩展：覆盖 `bridge-debugger` 的 `binding.invoke` 与 `ime-hooks` 的 observe/intercept，并产出多张截图（含 `--annotate`）
 - [x] Runner 视角预设：IME 面板/Inline + 桌面自适应（用于“输入法功能件”尺度验收）
 - [x] Runner 设备预览：中间增加“假手机屏幕”，并把 IME 面板 viewport 锚定到屏幕底部（更贴近真实宿主）
 - [x] Host Simulator 同步 Runtime SDK：

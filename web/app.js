@@ -381,6 +381,10 @@ const state = {
       lastSentAtEpochMs: 0
     }
   },
+  intercept: {
+    registered: false,
+    pendingByMessageId: {}
+  },
   composer: {
     open: false,
     focused: false,
@@ -1154,16 +1158,25 @@ function buildObservedContext({ maxChars = 512 } = {}) {
   const text = typeof elements.targetInput?.value === "string" ? elements.targetInput.value : "";
   const selectionStart = Number.isFinite(elements.targetInput?.selectionStart) ? elements.targetInput.selectionStart : null;
   const selectionEnd = Number.isFinite(elements.targetInput?.selectionEnd) ? elements.targetInput.selectionEnd : null;
-  const selectedText =
-    selectionStart != null && selectionEnd != null && selectionEnd > selectionStart
-      ? text.slice(selectionStart, selectionEnd)
-      : "";
-  const beforeCursor = text.length > resolvedMaxChars ? text.slice(text.length - resolvedMaxChars) : text;
+
+  const safeStart = selectionStart != null ? Math.max(0, Math.min(text.length, selectionStart)) : text.length;
+  const safeEnd = selectionEnd != null ? Math.max(0, Math.min(text.length, selectionEnd)) : safeStart;
+
+  const selectedText = safeEnd > safeStart ? text.slice(safeStart, safeEnd) : "";
+  const beforeCursorStart = Math.max(0, safeStart - resolvedMaxChars);
+  const beforeCursor = text.slice(beforeCursorStart, safeStart);
+  const afterCursorEnd = Math.min(text.length, safeEnd + resolvedMaxChars);
+  const afterCursor = text.slice(safeEnd, afterCursorEnd);
 
   return {
     ...state.context,
+    selectionStart: safeStart,
+    selectionEnd: safeEnd,
     beforeCursor,
     selectedText
+,
+    afterCursor,
+    preeditText: ""
   };
 }
 
@@ -1231,12 +1244,12 @@ function simulateBindingInvoke() {
   }
 
   const observedContext = buildObservedContext({ maxChars: state.observe?.bestEffort?.maxChars });
-  const clipboardText =
-    typeof observedContext.selectedText === "string" && observedContext.selectedText.trim()
-      ? observedContext.selectedText
-      : typeof observedContext.beforeCursor === "string"
-        ? observedContext.beforeCursor.slice(-120)
-        : "";
+  const fallbackText =
+    safeText(observedContext.sourceMessage) ||
+    safeText(observedContext.conversationSummary) ||
+    safeText(state.context?.sourceMessage) ||
+    "";
+  const clipboardText = safeText(observedContext.selectedText) || safeText(observedContext.beforeCursor) || fallbackText;
 
   postToKit(
     buildHostEnvelope("binding.invoke", {
@@ -1247,7 +1260,7 @@ function simulateBindingInvoke() {
         title: "KitStudio 模拟触发"
       },
       context: observedContext,
-      clipboardText,
+      clipboardText: clipboardText ? clipboardText.slice(0, 220) : "",
       createdAtEpochMs: Date.now(),
       requestedPayloads: ["context.beforeCursor", "context.selectedText", "clipboard.text"],
       providedPayloads: ["context.beforeCursor", "context.selectedText"]
@@ -1265,20 +1278,111 @@ function simulateImeActionIntent() {
     return;
   }
 
+  if (!state.intercept.registered) {
+    alert("尚未注册拦截：请先在 kit 内调用 send.intercept.ime_action.register。");
+    return;
+  }
+
   const observedContext = buildObservedContext({ maxChars: state.observe?.bestEffort?.maxChars });
-  postToKit(
-    buildHostEnvelope("send.intercept.ime_action.intent", {
-      intent: {
-        kind: "commit_text",
-        actionId: nextId("ime-action"),
-        text:
-          typeof observedContext.beforeCursor === "string" && observedContext.beforeCursor.trim()
-            ? observedContext.beforeCursor.slice(-32)
-            : "你好"
-      },
-      context: observedContext
-    })
-  );
+  const envelope = buildHostEnvelope("send.intercept.ime_action.intent", {
+    intent: {
+      kind: "commit_text",
+      actionId: nextId("ime-action"),
+      text:
+        typeof observedContext.beforeCursor === "string" && observedContext.beforeCursor.trim()
+          ? observedContext.beforeCursor.slice(-32)
+          : safeText(observedContext.sourceMessage).slice(0, 32) || "你好"
+    },
+    context: observedContext
+  });
+
+  const action = {
+    kind: "commit_text",
+    text: safeText(envelope.payload?.intent?.text),
+    mode: "append"
+  };
+
+  const timeoutMs = 5000;
+  const messageId = envelope.messageId;
+  const timeoutHandle = window.setTimeout(() => {
+    const pending = state.intercept.pendingByMessageId?.[messageId];
+    if (!pending) {
+      return;
+    }
+    delete state.intercept.pendingByMessageId[messageId];
+    applyImeAction(pending.action, { allow: true, reason: "timeout->allow" });
+    postToKit(
+      buildHostEnvelope("host.state.update", {
+        label: "send.intercept.ime_action.timeout -> allow（模拟）",
+        details: { messageId, timeoutMs }
+      })
+    );
+  }, timeoutMs);
+
+  state.intercept.pendingByMessageId[messageId] = {
+    action,
+    createdAtEpochMs: Date.now(),
+    timeoutMs,
+    timeoutHandle
+  };
+
+  postToKit(envelope);
+}
+
+function applyImeAction(action, { allow = true, reason = null } = {}) {
+  if (!allow) {
+    return { applied: false, reason: reason || "blocked" };
+  }
+
+  const resolvedAction = action && typeof action === "object" ? action : {};
+  const kind = safeText(resolvedAction.kind) || "unknown";
+  const text = typeof resolvedAction.text === "string" ? resolvedAction.text : "";
+  const mode = safeText(resolvedAction.mode) || "append";
+
+  if (!text || !elements.targetInput) {
+    return { applied: false, reason: reason || "no_text" };
+  }
+
+  const input = elements.targetInput;
+  const currentValue = typeof input.value === "string" ? input.value : "";
+  const selectionStart = Number.isFinite(input.selectionStart) ? input.selectionStart : currentValue.length;
+  const selectionEnd = Number.isFinite(input.selectionEnd) ? input.selectionEnd : selectionStart;
+
+  if (mode === "replace-all") {
+    input.value = text;
+    try {
+      input.selectionStart = text.length;
+      input.selectionEnd = text.length;
+    } catch {
+      // ignore
+    }
+    scheduleBestEffortContextSync(`ime_action.${kind}`);
+    return { applied: true, kind, mode, insertedChars: text.length };
+  }
+
+  if (mode === "insert") {
+    const nextValue = currentValue.slice(0, selectionStart) + text + currentValue.slice(selectionEnd);
+    input.value = nextValue;
+    const nextCursor = selectionStart + text.length;
+    try {
+      input.selectionStart = nextCursor;
+      input.selectionEnd = nextCursor;
+    } catch {
+      // ignore
+    }
+    scheduleBestEffortContextSync(`ime_action.${kind}`);
+    return { applied: true, kind, mode, insertedChars: text.length };
+  }
+
+  input.value = currentValue + text;
+  try {
+    input.selectionStart = input.value.length;
+    input.selectionEnd = input.value.length;
+  } catch {
+    // ignore
+  }
+  scheduleBestEffortContextSync(`ime_action.${kind}`);
+  return { applied: true, kind, mode: "append", insertedChars: text.length };
 }
 
 function renderStorageScopeOptions() {
@@ -2422,6 +2526,10 @@ function handleUiEnvelope(envelope) {
       if (!ensurePermission("send.intercept.ime_action", envelope.messageId)) {
         return;
       }
+      const registered = type === "send.intercept.ime_action.register";
+      if (state.intercept) {
+        state.intercept.registered = registered;
+      }
       postToKit(buildHostEnvelope("send.intercept.ime_action.ack", { ok: true }, { replyTo: envelope.messageId }));
       return;
     }
@@ -2429,12 +2537,40 @@ function handleUiEnvelope(envelope) {
       if (!ensurePermission("send.intercept.ime_action", envelope.messageId)) {
         return;
       }
-      postToKit(
-        buildHostEnvelope("host.state.update", {
-          label: "send.intercept.ime_action.result（模拟）",
-          details: { allow: typeof payload.allow === "boolean" ? payload.allow : null }
-        })
-      );
+      const allow = typeof payload.allow === "boolean" ? payload.allow : true;
+      const replyTo = safeText(envelope.replyTo);
+      const pending = replyTo ? state.intercept?.pendingByMessageId?.[replyTo] : null;
+
+      if (pending) {
+        try {
+          if (pending.timeoutHandle) {
+            window.clearTimeout(pending.timeoutHandle);
+          }
+        } catch {
+          // ignore
+        }
+
+        try {
+          delete state.intercept.pendingByMessageId[replyTo];
+        } catch {
+          // ignore
+        }
+
+        const applied = applyImeAction(pending.action, { allow, reason: "ime_action.result" });
+        postToKit(
+          buildHostEnvelope("host.state.update", {
+            label: "send.intercept.ime_action.result（模拟）",
+            details: { allow, replyTo, applied }
+          })
+        );
+      } else {
+        postToKit(
+          buildHostEnvelope("host.state.update", {
+            label: "send.intercept.ime_action.result（模拟）",
+            details: { allow, replyTo: replyTo || null }
+          })
+        );
+      }
       return;
     }
     case "composer.open":
@@ -2693,6 +2829,23 @@ function openKit(kitId) {
     selectionEnd: 0
   });
 
+  if (state.intercept) {
+    state.intercept.registered = false;
+    const pending = state.intercept.pendingByMessageId && typeof state.intercept.pendingByMessageId === "object"
+      ? state.intercept.pendingByMessageId
+      : {};
+    Object.values(pending).forEach((entry) => {
+      if (entry && entry.timeoutHandle) {
+        try {
+          window.clearTimeout(entry.timeoutHandle);
+        } catch {
+          // ignore
+        }
+      }
+    });
+    state.intercept.pendingByMessageId = {};
+  }
+
   if (resetPermissions) {
     state.requestedPermissions = [];
     state.grantedPermissions = new Set();
@@ -2825,6 +2978,8 @@ async function bootstrap() {
 
   elements.targetInput.addEventListener("input", () => scheduleBestEffortContextSync("targetInput.input"));
   elements.targetInput.addEventListener("keyup", () => scheduleBestEffortContextSync("targetInput.keyup"));
+  elements.targetInput.addEventListener("mouseup", () => scheduleBestEffortContextSync("targetInput.mouseup"));
+  elements.targetInput.addEventListener("select", () => scheduleBestEffortContextSync("targetInput.select"));
 
   elements.simulateBindingInvokeButton?.addEventListener("click", simulateBindingInvoke);
   elements.simulateImeIntentButton?.addEventListener("click", simulateImeActionIntent);
