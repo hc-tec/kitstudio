@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:33:02+08:00  
+> 更新时间：2026-03-31T05:38:50+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -121,6 +121,7 @@
   - Channels API：`GET /api/attach/channels`（列表）+ `DELETE /api/attach/channel?channelId=...`（清空）
   - UI 高级区：复制 SSE URL / 复制 POST 示例 / 清空与导出当前 channel / 刷新 channels 列表：`web/index.html`、`web/app.js`
   - 导出格式：`kind=kitstudio.attach.channel`（含 `events[]`）
+  - 导入：工具栏「导入会话」支持导入 `kind=kitstudio.attach.channel`（写入 Inspector log + 生成 fixture queue）
   - token（可选）：`kitstudio.config.json attach.token` / env `KITSTUDIO_ATTACH_TOKEN`；SSE 走 query `?token=...`，fetch/POST 走 `Authorization: Bearer ...`：`src/server.mjs`、`web/index.html`、`web/app.js`
   - allowlist：`kitstudio.config.json` 可选 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）：`src/server.mjs`
   - 版本标识：`/api/health` 输出 `version/gitCommit`，并在 UI 顶部展示短 commit：`src/server.mjs`、`web/index.html`、`web/app.js`

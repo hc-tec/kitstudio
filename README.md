@@ -60,6 +60,7 @@ npm run electron
   - 列表：`GET /api/attach/channels`
   - 清空：`DELETE /api/attach/channel?channelId=<channel>`
   - UI 侧「高级 / Channels」支持：复制 SSE URL / 复制 POST 示例 / 导出当前 channel history（JSON）
+  - 导入：工具栏「导入会话」也支持导入 `kind=kitstudio.attach.channel`（会把 `events[]` 转成 Inspector log，并尝试打开对应 kit）
 - 安全（可选）：
   - token：在 `kitstudio.config.json` 配置 `attach.token`（或 env `KITSTUDIO_ATTACH_TOKEN`）；UI「高级 / Channels」可填写 token 用于 SSE/fetch/curl 示例。
   - allowlist：在 `kitstudio.config.json` 配置 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）。

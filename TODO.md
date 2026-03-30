@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:33:02+08:00
+> 更新时间：2026-03-31T05:38:50+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -83,7 +83,8 @@
   - [ ] workspace profile（文件化）：保存 kit / 会话 / 设备 / attach 配置
 - [ ] 录制/回放（真实宿主）：
   - [x] 导出 Remote Attach channel history（JSON）
-  - [ ] 导入 channel history → 一键进入回放模式（映射到 fixture queue）
+  - [x] 导入 channel history → 写入 Inspector log + 生成 fixture queue（需手动开启 Fixture 模式）
+  - [ ] 一键进入回放模式（导入后自动开启 Fixture + 自动打开 kit + 选择合适的 surface）（待做）
 - [ ] 发布与分发：
   - [ ] Electron 打包（可选）：生成可分发安装包（含 auto-update 预留）
   - [x] 版本标识：`/api/health` 输出版本号/commit（并在 UI 顶部显示）

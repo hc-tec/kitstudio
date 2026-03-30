@@ -1047,6 +1047,8 @@ async function exportRemoteAttachChannelHistory(channelId) {
       version: 1,
       exportedAt: nowIso(),
       channelId: normalized,
+      kitId: state.kitId,
+      surface: state.surface,
       events
     };
     const filename = `kitstudio-attach-channel-${normalized}-${formatFileTimestamp()}.json`;
@@ -2105,6 +2107,66 @@ async function importSessionFromFile(file) {
   if (!snapshot || typeof snapshot !== "object") {
     throw new Error("Invalid JSON session snapshot.");
   }
+
+  if (snapshot.kind === "kitstudio.attach.channel" && snapshot.version === 1) {
+    const events = Array.isArray(snapshot.events) ? snapshot.events : [];
+    const channelId = safeText(snapshot.channelId) || null;
+
+    const records = events
+      .map((event) => {
+        if (!event || typeof event !== "object") {
+          return null;
+        }
+
+        const envelope = event.envelope;
+        if (!isPlainObject(envelope)) {
+          return null;
+        }
+
+        const directionRaw = safeText(event.direction) || inferDirectionFromEnvelope(envelope);
+        const direction = directionRaw === "ui->host" || directionRaw === "host->ui" ? directionRaw : null;
+        if (!direction) {
+          return null;
+        }
+
+        const at = Number.isFinite(event.receivedAtEpochMs) ? event.receivedAtEpochMs : Date.now();
+        return {
+          id: safeText(event.eventId) || nextId("log"),
+          at,
+          direction,
+          envelope,
+          origin: safeText(event.origin) || null,
+          channelId: safeText(event.channelId) || channelId || null,
+          eventId: safeText(event.eventId) || null,
+          seq: Number.isFinite(event.seq) ? event.seq : null
+        };
+      })
+      .filter(Boolean);
+
+    state.log = normalizeImportedLog(records);
+    state.selectedLogId = null;
+    renderLogList({ preserveSelection: false });
+    loadFixtureFromLog(state.log);
+
+    if (channelId && elements.remoteChannelInput) {
+      elements.remoteChannelInput.value = channelId;
+      state.remoteAttach.channelId = channelId;
+      persistRemoteAttachChannel(channelId);
+      updateRemoteAttachUi();
+    }
+
+    const importedKitId = safeText(snapshot.kitId);
+    const inferredKitId = safeText(records.find((record) => record?.envelope?.kitId)?.envelope?.kitId);
+    const kitId = importedKitId || inferredKitId;
+    if (kitId) {
+      elements.kitSelect.value = kitId;
+      openKit(kitId, { resetPermissions: true, resetStorage: false, resetLog: false, preserveStorageScope: false });
+    }
+
+    flashRemoteAttachHint("已导入 channel history（作为 Inspector log）。");
+    return;
+  }
+
   if (snapshot.kind !== "kitstudio.session" || snapshot.version !== 1) {
     throw new Error("Unsupported session snapshot format.");
   }
