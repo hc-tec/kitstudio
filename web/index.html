@@ -172,14 +172,84 @@
             placeholder="这里模拟目标输入框（candidate.insert/replace 会写到这里）"
           ></textarea>
         </article>
+
+        <article class="card">
+          <h2>Host Events</h2>
+          <div class="row row--tight">
+            <button
+              id="simulateBindingInvokeButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              模拟 binding.invoke
+            </button>
+            <button
+              id="simulateImeIntentButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              模拟 IME intent
+            </button>
+          </div>
+          <div class="hint">提示：用于模拟“宿主主动推送”的事件（供 bridge-debugger / ime-hooks 调试）。</div>
+        </article>
       </section>
 
       <section class="pane pane--center">
         <div class="frame-header">
-          <span class="muted">Kit Runner</span>
-          <span class="muted" id="frameUrl">-</span>
+          <div class="inline min-w-0 flex-1">
+            <span class="muted whitespace-nowrap">Kit Runner</span>
+            <span class="muted mono truncate" id="frameUrl">-</span>
+          </div>
+          <div class="inline">
+            <label class="inline">
+              <span class="muted whitespace-nowrap">视角</span>
+              <select
+                id="runnerPresetSelect"
+                class="h-9 w-auto rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Runner viewport preset"
+              >
+                <option value="ime-panel">IME 面板（360×320）</option>
+                <option value="ime-panel-wide">IME 面板宽（412×320）</option>
+                <option value="ime-inline">IME Inline（360×200）</option>
+                <option value="desktop">桌面自适应</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <iframe id="kitFrame" title="kit" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+        <div id="runnerStage" class="runner-stage" data-preset="ime-panel" data-align="center">
+          <div id="deviceFrame" class="device-frame">
+            <div class="device-bezel">
+              <div class="device-screen">
+                <div class="device-statusbar" aria-hidden="true">
+                  <div class="device-status-left">9:41</div>
+                  <div class="device-status-right">
+                    <span class="device-dot"></span>
+                    <span class="device-dot"></span>
+                    <span class="device-dot"></span>
+                  </div>
+                </div>
+                <div class="device-app" aria-hidden="true">
+                  <div class="device-app-header">
+                    <div class="device-app-title"></div>
+                    <div class="device-app-chip"></div>
+                  </div>
+                  <div class="device-app-cards">
+                    <div class="device-app-card"></div>
+                    <div class="device-app-card"></div>
+                    <div class="device-app-card"></div>
+                    <div class="device-app-card"></div>
+                  </div>
+                </div>
+                <div class="device-ime-slot">
+                  <div id="runnerViewport" class="runner-viewport">
+                    <iframe id="kitFrame" title="kit" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="pane pane--right">

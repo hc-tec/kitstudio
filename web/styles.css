@@ -723,11 +723,260 @@ body {
   padding-bottom: 0.5rem;
 }
 
-iframe {
-  width: 100%;
+.runner-stage {
+  min-height: 0px;
   flex: 1 1 0%;
+  overflow: auto;
+  background-color: hsl(var(--muted) / 0.1);
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+.runner-stage[data-align="bottom"] {
+  align-items: flex-end;
+}
+
+.runner-stage[data-align="top"] {
+  align-items: flex-start;
+}
+
+.runner-stage[data-align="center"] {
+  align-items: center;
+}
+
+.runner-stage[data-preset="desktop"] {
+  background-color: hsl(var(--background));
+  padding: 0;
+}
+
+.runner-viewport {
+  width: var(--runner-width, 100%);
+  height: var(--runner-height, 100%);
+  overflow: hidden;
+  border-radius: var(--radius);
+  border-width: 1px;
+  background-color: hsl(var(--background));
+  --tw-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --tw-shadow-colored: 0 1px 2px 0 var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+.runner-stage[data-preset="desktop"] .runner-viewport {
+  border-radius: 0px;
+  border-width: 0px;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  width: 100%;
+  height: 100%;
+}
+
+.runner-viewport iframe {
+  height: 100%;
+  width: 100%;
   border-width: 0px;
   background-color: hsl(var(--background));
+}
+
+.device-frame {
+  width: calc(var(--device-width, 360px) + 56px);
+  height: calc(var(--device-height, 760px) + 56px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.device-bezel {
+  width: 100%;
+  height: 100%;
+  padding: 14px;
+  border-radius: 52px;
+  background: linear-gradient(145deg, hsl(var(--background)), hsl(var(--foreground) / 0.08));
+  box-shadow:
+      0 24px 60px hsl(var(--foreground) / 0.16),
+      0 2px 0 hsl(var(--background) / 0.6) inset;
+  border: 1px solid hsl(var(--border) / 0.7);
+}
+
+.dark .device-bezel {
+  background: linear-gradient(145deg, hsl(var(--foreground) / 0.12), hsl(var(--background)));
+  box-shadow:
+      0 24px 60px hsl(var(--foreground) / 0.5),
+      0 2px 0 hsl(var(--foreground) / 0.18) inset;
+  border-color: hsl(var(--foreground) / 0.18);
+}
+
+.device-screen {
+  width: var(--device-width, 360px);
+  height: var(--device-height, 760px);
+  border-radius: 38px;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-width: 1px;
+  background-color: hsl(var(--background));
+  background:
+      radial-gradient(1200px 600px at 20% 0%, hsl(var(--primary) / 0.09), transparent 60%),
+      radial-gradient(1200px 600px at 100% 40%, hsl(var(--accent-foreground) / 0.06), transparent 55%),
+      linear-gradient(to bottom, hsl(var(--muted) / 0.25), transparent 40%),
+      hsl(var(--background));
+}
+
+.dark .device-screen {
+  background:
+      radial-gradient(1200px 600px at 20% 0%, hsl(var(--primary) / 0.16), transparent 60%),
+      radial-gradient(1200px 600px at 100% 40%, hsl(var(--accent-foreground) / 0.10), transparent 55%),
+      linear-gradient(to bottom, hsl(var(--muted) / 0.35), transparent 40%),
+      hsl(var(--background));
+}
+
+.device-screen::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  height: 28px;
+  border-radius: 999px;
+  background: hsl(var(--foreground) / 0.08);
+  box-shadow: 0 1px 0 hsl(var(--background) / 0.4) inset;
+  pointer-events: none;
+}
+
+.dark .device-screen::before {
+  background: hsl(var(--foreground) / 0.22);
+  box-shadow: 0 1px 0 hsl(var(--foreground) / 0.16) inset;
+}
+
+.device-statusbar {
+  height: 36px;
+  padding: 10px 16px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 500;
+  color: hsl(var(--muted-foreground));
+}
+
+.device-status-right {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.device-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: hsl(var(--muted-foreground) / 0.6);
+}
+
+.device-app {
+  min-height: 0px;
+  flex: 1 1 0%;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  padding-bottom: 0.75rem;
+  padding-top: 0.5rem;
+}
+
+.device-app-header {
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.device-app-title {
+  width: 54%;
+  height: 14px;
+  border-radius: 999px;
+  background: hsl(var(--foreground) / 0.10);
+}
+
+.device-app-chip {
+  width: 28%;
+  height: 14px;
+  border-radius: 999px;
+  background: hsl(var(--foreground) / 0.08);
+}
+
+.dark .device-app-title {
+  background: hsl(var(--foreground) / 0.18);
+}
+
+.dark .device-app-chip {
+  background: hsl(var(--foreground) / 0.14);
+}
+
+.device-app-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.device-app-card {
+  height: 72px;
+  border-radius: 16px;
+  background: hsl(var(--foreground) / 0.07);
+}
+
+.dark .device-app-card {
+  background: hsl(var(--foreground) / 0.12);
+}
+
+.device-ime-slot {
+  padding: 10px 0 18px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: linear-gradient(to top, hsl(var(--background) / 0.78), transparent 55%);
+}
+
+.dark .device-ime-slot {
+  background: linear-gradient(to top, hsl(var(--background) / 0.92), transparent 55%);
+}
+
+.runner-stage[data-preset="desktop"] .device-frame {
+  width: 100%;
+  height: 100%;
+}
+
+.runner-stage[data-preset="desktop"] .device-bezel {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+
+.runner-stage[data-preset="desktop"] .device-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+}
+
+.runner-stage[data-preset="desktop"] .device-screen::before {
+  display: none;
+}
+
+.runner-stage[data-preset="desktop"] .device-statusbar,
+  .runner-stage[data-preset="desktop"] .device-app {
+  display: none;
+}
+
+.runner-stage[data-preset="desktop"] .device-ime-slot {
+  padding: 0;
+  background: transparent;
+  flex: 1 1 0%;
+  align-items: stretch;
 }
 
 .card {
@@ -1212,8 +1461,16 @@ iframe {
   width: 100%;
 }
 
+.min-w-0 {
+  min-width: 0px;
+}
+
 .min-w-\[220px\] {
   min-width: 220px;
+}
+
+.flex-1 {
+  flex: 1 1 0%;
 }
 
 .resize-y {
@@ -1226,6 +1483,12 @@ iframe {
 
 .justify-center {
   justify-content: center;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .whitespace-nowrap {

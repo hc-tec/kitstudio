@@ -39,6 +39,13 @@
 - [x] Tasks 面板：
   - [x] `task.update` / `tasks.sync` / `task.cancel` 可视化 + 可取消 `network.fetch`
 - [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖 `file-upload-lab` 的 `files.pick` + `network.fetch bodyRef` 闭环（脚本：`scripts/e2e.ps1`）
+- [x] Runner 视角预设：IME 面板/Inline + 桌面自适应（用于“输入法功能件”尺度验收）
+- [x] Runner 设备预览：中间增加“假手机屏幕”，并把 IME 面板 viewport 锚定到屏幕底部（更贴近真实宿主）
+- [x] Host Simulator 同步 Runtime SDK：
+  - [x] `context.request` → `context.sync` 附带 `request.reason/trigger`（兼容 ime-hooks 的 meta 展示）
+  - [x] `input.observe.best_effort.*`：启用后对 Target Input 变更做节流 `context.sync` 推送（best-effort）
+  - [x] `composer.*` → `composer.state.sync`（保持 editable/composer 链路可用）
+  - [x] 宿主主动事件：提供按钮模拟 `binding.invoke` 与 `send.intercept.ime_action.intent`（用于 bridge-debugger/拦截器调试）
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 

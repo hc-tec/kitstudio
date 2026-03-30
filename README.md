@@ -20,6 +20,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 - UI 使用 shadcn/ui 风格（Tailwind + CSS variables tokens），并支持 Light / Dark / System 主题切换（右上角「主题」）。
 - 若你要改 UI 样式：先执行 `npm install`，然后执行 `npm run css:watch`（或 `npm run css:build`）。
 
+## IME 视角（手机预览）
+
+- 中间 Runner 右上角「视角」支持 IME 面板/Inline 的固定 viewport（更贴近“输入法功能件”的真实尺寸）。
+- 默认 IME 视角会显示“假手机屏幕”（bezel + status bar + app placeholder），并将 IME 面板锚定在屏幕底部；`桌面自适应` 会自动还原为全尺寸。
+
+## Host Events（宿主主动推送）
+
+- 左侧 `Host Events` 支持模拟：
+  - `binding.invoke`（用于 `bridge-debugger` 验收绑定触发链路）
+  - `send.intercept.ime_action.intent`（用于拦截器/策略调试）
+
 ## 端到端测试（agent-browser / vercel-labs）
 
 ```powershell

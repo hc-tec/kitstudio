@@ -56,4 +56,18 @@
   - Runner 仍为 iframe（尚未升级 Electron）
   - Remote Attach（真机/宿主推 envelopes 到 KitStudio）未实现
 
+- IME 视角与拟真度（按 `ui-ux-pro-max` 约束修正）：
+  - Runner 视角预设：支持 IME 面板/Inline 的固定 viewport（默认 360×320），避免“网页视角过大”不贴近输入法功能件。
+  - 设备预览：Runner 中加入“假手机屏幕”外观（bezel + status bar + app placeholder），并把 IME 面板 viewport 放到底部区域，便于肉眼验收真实比例：`web/index.html`、`web/styles.src.css`、`web/app.js`
+  - 关键准则（来自 `ui-ux-pro-max`）：
+    - Layout & Responsive：固定 viewport + 无横向溢出（IME 面板满宽贴底）
+    - Dark mode pairing：手机框与背景在 Light/Dark 下保持一致对比与层级
+    - Accessibility：装饰元素 `aria-hidden`，不影响 kit iframe 的可操作性
+
+- Runtime SDK 更新同步（KitStudio Host Simulator）：
+  - `context.request` → `context.sync` 增补 `request.reason/trigger`（兼容 `ime-hooks` 的 meta 展示）。
+  - `input.observe.best_effort.start/stop`：启用后对 `Target Input` 的输入/选区变化节流推送 `context.sync`（best-effort）。
+  - `composer.*`：接入并回 `composer.state.sync`（保持 editable/composer 协议链路可用）。
+  - 宿主主动事件：新增按钮模拟 `binding.invoke` 与 `send.intercept.ime_action.intent`，用于 `bridge-debugger` 这类 kit 的事件验收：`web/index.html`、`web/app.js`
+
 下一步：见 `TODO.md` 的 Phase 1。

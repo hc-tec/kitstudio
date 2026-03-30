@@ -7,6 +7,9 @@ const elements = {
   importSessionButton: document.getElementById("importSessionButton"),
   importSessionFile: document.getElementById("importSessionFile"),
   themeSelect: document.getElementById("themeSelect"),
+  runnerPresetSelect: document.getElementById("runnerPresetSelect"),
+  runnerStage: document.getElementById("runnerStage"),
+  runnerViewport: document.getElementById("runnerViewport"),
   kitFrame: document.getElementById("kitFrame"),
   frameUrl: document.getElementById("frameUrl"),
   sessionChannel: document.getElementById("sessionChannel"),
@@ -22,6 +25,8 @@ const elements = {
   syncContextButton: document.getElementById("syncContextButton"),
   resetContextButton: document.getElementById("resetContextButton"),
   targetInput: document.getElementById("targetInput"),
+  simulateBindingInvokeButton: document.getElementById("simulateBindingInvokeButton"),
+  simulateImeIntentButton: document.getElementById("simulateImeIntentButton"),
   tabs: [...document.querySelectorAll(".tab[data-panel]")],
   panels: [...document.querySelectorAll(".panel[data-panel]")],
   logFilterInput: document.getElementById("logFilterInput"),
@@ -65,6 +70,7 @@ const elements = {
 const PROTOCOL_VERSION = "1.0.0";
 const WRAPPER_KEY = "__kitstudioEnvelope";
 const THEME_STORAGE_KEY = "kitstudio.theme";
+const RUNNER_PRESET_STORAGE_KEY = "kitstudio.runnerPreset";
 
 function nowIso() {
   return new Date().toISOString();
@@ -202,6 +208,97 @@ function initThemeControls() {
   }
 }
 
+const RUNNER_PRESETS = {
+  "ime-panel": { width: 360, height: 320, align: "center" },
+  "ime-panel-wide": { width: 412, height: 320, align: "center" },
+  "ime-inline": { width: 360, height: 200, align: "center" },
+  desktop: { width: null, height: null, align: "top" }
+};
+
+function normalizeRunnerPreset(value) {
+  const text = safeText(value);
+  if (Object.prototype.hasOwnProperty.call(RUNNER_PRESETS, text)) {
+    return text;
+  }
+  return null;
+}
+
+function getRunnerPresetPreference() {
+  const fromDataset = normalizeRunnerPreset(document.documentElement?.dataset?.runnerPreset);
+  if (fromDataset) {
+    return fromDataset;
+  }
+
+  try {
+    const stored = normalizeRunnerPreset(localStorage.getItem(RUNNER_PRESET_STORAGE_KEY));
+    if (stored) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+
+  return "ime-panel";
+}
+
+function applyRunnerPreset(preset, { persist = true } = {}) {
+  const resolved = normalizeRunnerPreset(preset) || "ime-panel";
+  const config = RUNNER_PRESETS[resolved] ?? RUNNER_PRESETS["ime-panel"];
+
+  if (elements.runnerStage) {
+    elements.runnerStage.dataset.preset = resolved;
+    elements.runnerStage.dataset.align = config.align || "bottom";
+    if (resolved === "desktop") {
+      elements.runnerStage.style.removeProperty("--device-width");
+      elements.runnerStage.style.removeProperty("--device-height");
+    } else {
+      elements.runnerStage.style.setProperty("--device-width", `${config.width}px`);
+      elements.runnerStage.style.setProperty("--device-height", "760px");
+    }
+  }
+
+  if (elements.runnerViewport) {
+    if (resolved === "desktop") {
+      elements.runnerViewport.style.removeProperty("--runner-width");
+      elements.runnerViewport.style.removeProperty("--runner-height");
+    } else {
+      elements.runnerViewport.style.setProperty("--runner-width", `${config.width}px`);
+      elements.runnerViewport.style.setProperty("--runner-height", `${config.height}px`);
+    }
+  }
+
+  try {
+    document.documentElement.dataset.runnerPreset = resolved;
+  } catch {
+    // ignore
+  }
+
+  if (elements.runnerPresetSelect) {
+    elements.runnerPresetSelect.value = resolved;
+  }
+
+  if (persist) {
+    try {
+      localStorage.setItem(RUNNER_PRESET_STORAGE_KEY, resolved);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function initRunnerPresetControls() {
+  if (!elements.runnerPresetSelect) {
+    return;
+  }
+
+  const preference = getRunnerPresetPreference();
+  applyRunnerPreset(preference, { persist: false });
+
+  elements.runnerPresetSelect.addEventListener("change", () => {
+    applyRunnerPreset(elements.runnerPresetSelect.value, { persist: true });
+  });
+}
+
 function defaultContext() {
   return {
     sourceMessage: "对方刚刚说：这周先把第一版方案整理出来，晚上我再看。",
@@ -274,6 +371,23 @@ const state = {
   inFlight: {
     networkByRequestId: {},
     requestIdByTaskId: {}
+  },
+  observe: {
+    bestEffort: {
+      enabled: false,
+      throttleMs: 250,
+      maxChars: 512,
+      scheduledHandle: null,
+      lastSentAtEpochMs: 0
+    }
+  },
+  composer: {
+    open: false,
+    focused: false,
+    composerId: null,
+    text: "",
+    selectionStart: 0,
+    selectionEnd: 0
   },
   fixture: {
     loaded: false,
@@ -1027,8 +1141,144 @@ function syncPermissions() {
   );
 }
 
-function syncContext(replyTo) {
-  postToKit(buildHostEnvelope("context.sync", { context: state.context }, replyTo ? { replyTo } : {}));
+function clampInt(value, minValue, maxValue, fallback) {
+  const parsed = typeof value === "number" ? value : Number.parseInt(String(value), 10);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.min(maxValue, Math.max(minValue, Math.round(parsed)));
+}
+
+function buildObservedContext({ maxChars = 512 } = {}) {
+  const resolvedMaxChars = clampInt(maxChars, 16, 4096, 512);
+  const text = typeof elements.targetInput?.value === "string" ? elements.targetInput.value : "";
+  const selectionStart = Number.isFinite(elements.targetInput?.selectionStart) ? elements.targetInput.selectionStart : null;
+  const selectionEnd = Number.isFinite(elements.targetInput?.selectionEnd) ? elements.targetInput.selectionEnd : null;
+  const selectedText =
+    selectionStart != null && selectionEnd != null && selectionEnd > selectionStart
+      ? text.slice(selectionStart, selectionEnd)
+      : "";
+  const beforeCursor = text.length > resolvedMaxChars ? text.slice(text.length - resolvedMaxChars) : text;
+
+  return {
+    ...state.context,
+    beforeCursor,
+    selectedText
+  };
+}
+
+function syncContext(replyTo, options = {}) {
+  const resolved = options && typeof options === "object" ? options : {};
+  const context =
+    resolved.context && typeof resolved.context === "object" ? resolved.context : state.context;
+
+  const payload = { context };
+  if (resolved.request && typeof resolved.request === "object") {
+    payload.request = resolved.request;
+  }
+  if (resolved.observe && typeof resolved.observe === "object") {
+    payload.observe = resolved.observe;
+  }
+
+  postToKit(buildHostEnvelope("context.sync", payload, replyTo ? { replyTo } : {}));
+}
+
+function scheduleBestEffortContextSync(trigger) {
+  const observer = state.observe?.bestEffort;
+  if (!observer || observer.enabled !== true) {
+    return;
+  }
+  if (!state.grantedPermissions.has("context.read")) {
+    return;
+  }
+
+  const throttleMs = clampInt(observer.throttleMs, 16, 5000, 250);
+  const maxChars = clampInt(observer.maxChars, 16, 4096, 512);
+  observer.throttleMs = throttleMs;
+  observer.maxChars = maxChars;
+
+  const now = Date.now();
+  const elapsed = now - (Number.isFinite(observer.lastSentAtEpochMs) ? observer.lastSentAtEpochMs : 0);
+  const delayMs = elapsed >= throttleMs ? 0 : throttleMs - elapsed;
+
+  if (observer.scheduledHandle) {
+    return;
+  }
+
+  observer.scheduledHandle = window.setTimeout(() => {
+    observer.scheduledHandle = null;
+    observer.lastSentAtEpochMs = Date.now();
+    const context = buildObservedContext({ maxChars });
+    syncContext(null, {
+      context,
+      request: { reason: "input.observe.best_effort", trigger: safeText(trigger) || "unknown" },
+      observe: { bestEffort: { throttleMs, maxChars } }
+    });
+  }, delayMs);
+}
+
+function ensureKitAttached() {
+  if (!state.channelId || !elements.kitFrame?.contentWindow) {
+    alert("请先打开一个 kit（Runner 未就绪）。");
+    return false;
+  }
+  return true;
+}
+
+function simulateBindingInvoke() {
+  if (!ensureKitAttached()) {
+    return;
+  }
+
+  const observedContext = buildObservedContext({ maxChars: state.observe?.bestEffort?.maxChars });
+  const clipboardText =
+    typeof observedContext.selectedText === "string" && observedContext.selectedText.trim()
+      ? observedContext.selectedText
+      : typeof observedContext.beforeCursor === "string"
+        ? observedContext.beforeCursor.slice(-120)
+        : "";
+
+  postToKit(
+    buildHostEnvelope("binding.invoke", {
+      invocationId: nextId("invoke"),
+      trigger: "kitstudio.simulator",
+      binding: {
+        id: `${state.kitId || "kit"}:binding`,
+        title: "KitStudio 模拟触发"
+      },
+      context: observedContext,
+      clipboardText,
+      createdAtEpochMs: Date.now(),
+      requestedPayloads: ["context.beforeCursor", "context.selectedText", "clipboard.text"],
+      providedPayloads: ["context.beforeCursor", "context.selectedText"]
+    })
+  );
+}
+
+function simulateImeActionIntent() {
+  if (!ensureKitAttached()) {
+    return;
+  }
+
+  if (!state.grantedPermissions.has("send.intercept.ime_action")) {
+    alert("缺少授权：send.intercept.ime_action。请在 Permissions 中开启后重试。");
+    return;
+  }
+
+  const observedContext = buildObservedContext({ maxChars: state.observe?.bestEffort?.maxChars });
+  postToKit(
+    buildHostEnvelope("send.intercept.ime_action.intent", {
+      intent: {
+        kind: "commit_text",
+        actionId: nextId("ime-action"),
+        text:
+          typeof observedContext.beforeCursor === "string" && observedContext.beforeCursor.trim()
+            ? observedContext.beforeCursor.slice(-32)
+            : "你好"
+      },
+      context: observedContext
+    })
+  );
 }
 
 function renderStorageScopeOptions() {
@@ -2073,7 +2323,13 @@ function handleUiEnvelope(envelope) {
       if (!ensurePermission("context.read", envelope.messageId)) {
         return;
       }
-      syncContext(envelope.messageId);
+      syncContext(envelope.messageId, {
+        context: buildObservedContext({ maxChars: state.observe?.bestEffort?.maxChars }),
+        request: {
+          reason: safeText(payload?.reason),
+          trigger: safeText(payload?.trigger)
+        }
+      });
       return;
     }
     case "storage.get": {
@@ -2116,6 +2372,7 @@ function handleUiEnvelope(envelope) {
       } else {
         elements.targetInput.value = (elements.targetInput.value || "") + text;
       }
+      scheduleBestEffortContextSync(type);
       postToKit(
         buildHostEnvelope("host.state.update", {
           label: type === "candidate.replace" ? "已替换到目标输入框" : "已插入到目标输入框",
@@ -2142,6 +2399,21 @@ function handleUiEnvelope(envelope) {
         return;
       }
       const enabled = type === "input.observe.best_effort.start";
+      const observer = state.observe?.bestEffort;
+      if (observer) {
+        if (enabled) {
+          observer.enabled = true;
+          observer.throttleMs = clampInt(payload?.throttleMs, 16, 5000, observer.throttleMs);
+          observer.maxChars = clampInt(payload?.maxChars, 16, 4096, observer.maxChars);
+          scheduleBestEffortContextSync("observe.start");
+        } else {
+          observer.enabled = false;
+          if (observer.scheduledHandle) {
+            window.clearTimeout(observer.scheduledHandle);
+            observer.scheduledHandle = null;
+          }
+        }
+      }
       postToKit(buildHostEnvelope("input.observe.best_effort.ack", { enabled }, { replyTo: envelope.messageId }));
       return;
     }
@@ -2151,6 +2423,123 @@ function handleUiEnvelope(envelope) {
         return;
       }
       postToKit(buildHostEnvelope("send.intercept.ime_action.ack", { ok: true }, { replyTo: envelope.messageId }));
+      return;
+    }
+    case "send.intercept.ime_action.result": {
+      if (!ensurePermission("send.intercept.ime_action", envelope.messageId)) {
+        return;
+      }
+      postToKit(
+        buildHostEnvelope("host.state.update", {
+          label: "send.intercept.ime_action.result（模拟）",
+          details: { allow: typeof payload.allow === "boolean" ? payload.allow : null }
+        })
+      );
+      return;
+    }
+    case "composer.open":
+    case "composer.focus":
+    case "composer.update":
+    case "composer.close": {
+      const composer = state.composer;
+      if (type === "composer.close") {
+        composer.open = typeof payload.open === "boolean" ? payload.open : false;
+        composer.focused = false;
+      } else {
+        composer.open = true;
+        composer.focused = typeof payload.focused === "boolean" ? payload.focused : true;
+      }
+
+      const composerId = safeText(payload?.composerId);
+      if (composerId) {
+        composer.composerId = composerId;
+      }
+      if (typeof payload.text === "string") {
+        composer.text = payload.text;
+      }
+      if (Number.isFinite(payload.selectionStart)) {
+        composer.selectionStart = payload.selectionStart;
+      }
+      if (Number.isFinite(payload.selectionEnd)) {
+        composer.selectionEnd = payload.selectionEnd;
+      }
+
+      postToKit(
+        buildHostEnvelope(
+          "composer.state.sync",
+          {
+            reason: type,
+            composer: { ...composer },
+            capabilities: {
+              canInsert: state.grantedPermissions.has("input.insert"),
+              canReplace: state.grantedPermissions.has("input.replace"),
+              targetAvailable: true
+            }
+          },
+          { replyTo: envelope.messageId }
+        )
+      );
+      return;
+    }
+    case "runtime.message.send": {
+      if (!ensurePermission("runtime.message.send", envelope.messageId)) {
+        return;
+      }
+      const replyTo = envelope.messageId;
+      const toKitId = safeText(payload?.toKitId);
+      const channel = safeText(payload?.channel) || null;
+      const data = payload?.data ?? null;
+      if (!toKitId) {
+        bridgeError({
+          replyTo,
+          code: "runtime_message_send_invalid_payload",
+          message: "runtime.message.send requires a non-empty toKitId.",
+          retryable: false,
+          details: { toKitId: payload?.toKitId ?? null }
+        });
+        return;
+      }
+
+      const canReceive = state.grantedPermissions.has("runtime.message.receive");
+      const delivered = toKitId === state.kitId && canReceive;
+
+      postToKit(
+        buildHostEnvelope(
+          "runtime.message.send.ack",
+          {
+            ok: true,
+            toKitId,
+            channel,
+            delivered
+          },
+          { replyTo }
+        )
+      );
+
+      if (delivered) {
+        postToKit(
+          buildHostEnvelope("runtime.message", {
+            fromKitId: state.kitId || "unknown-kit",
+            fromSurface: state.surface || null,
+            channel,
+            data,
+            sentAtEpochMs: Date.now()
+          })
+        );
+      } else {
+        const reason =
+          toKitId !== state.kitId
+            ? "target_not_attached"
+            : !canReceive
+              ? "permission_missing:runtime.message.receive"
+              : "unknown";
+        postToKit(
+          buildHostEnvelope("host.state.update", {
+            label: "runtime.message.send（模拟）",
+            details: { toKitId, channel, delivered: false, reason }
+          })
+        );
+      }
       return;
     }
     case "panel.state.update": {
@@ -2189,7 +2578,7 @@ function handleUiEnvelope(envelope) {
       return;
     }
     case "files.pick": {
-      if (!ensurePermission("storage.read", envelope.messageId)) {
+      if (!ensurePermission("files.pick", envelope.messageId)) {
         return;
       }
       handleFilesPickRequest(envelope, payload).catch((error) => {
@@ -2240,7 +2629,7 @@ function handleUiEnvelope(envelope) {
       return;
     }
     case "ai.agent.list": {
-      if (!ensurePermission("ai.agent.run", envelope.messageId)) {
+      if (!ensurePermission("ai.agent.list", envelope.messageId)) {
         return;
       }
       postToKit(buildHostEnvelope("ai.agent.list.result", { agents: [] }, { replyTo: envelope.messageId }));
@@ -2285,6 +2674,24 @@ function openKit(kitId) {
   state.kitId = kitId;
   state.surface = null;
   state.sessionId = null;
+
+  const observer = state.observe?.bestEffort;
+  if (observer) {
+    observer.enabled = false;
+    observer.lastSentAtEpochMs = 0;
+    if (observer.scheduledHandle) {
+      window.clearTimeout(observer.scheduledHandle);
+      observer.scheduledHandle = null;
+    }
+  }
+  Object.assign(state.composer, {
+    open: false,
+    focused: false,
+    composerId: null,
+    text: "",
+    selectionStart: 0,
+    selectionEnd: 0
+  });
 
   if (resetPermissions) {
     state.requestedPermissions = [];
@@ -2337,6 +2744,7 @@ function openKit(kitId) {
 
 async function bootstrap() {
   initThemeControls();
+  initRunnerPresetControls();
 
   setStatus();
   setActivePanel(state.activePanel);
@@ -2414,6 +2822,12 @@ async function bootstrap() {
     elements.contextEditor.value = prettyJson(state.context);
     syncContext(null);
   });
+
+  elements.targetInput.addEventListener("input", () => scheduleBestEffortContextSync("targetInput.input"));
+  elements.targetInput.addEventListener("keyup", () => scheduleBestEffortContextSync("targetInput.keyup"));
+
+  elements.simulateBindingInvokeButton?.addEventListener("click", simulateBindingInvoke);
+  elements.simulateImeIntentButton?.addEventListener("click", simulateImeActionIntent);
 
   renderStorageScopeOptions();
   renderStoragePanel({ preserveSelection: false });
