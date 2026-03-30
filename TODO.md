@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T04:54:44+08:00
+> 更新时间：2026-03-31T04:58:46+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -66,6 +66,23 @@
   - [x] Web 端基础护栏：仅接受来自 kit iframe 的同源 postMessage（origin+source 校验）
   - [ ] 禁止远程下载（进一步细分：允许导出会话，禁止 kit 下载）
   - [ ] 可配置 allowlist（origin、能力、kitId）
+
+## Phase 3（真机闭环：宿主接线 + 项目化 + 可发布）
+
+- [ ] Host Adapter（Android/Windows）把真实 envelopes 推送到 KitStudio：
+  - [ ] Android（fcitx5-android）：在 host service/bridge 层增加可开关的 Remote Attach transport（HTTP / WebSocket）
+  - [ ] Windows（WebView2）：在 host runner 增加 transport（HTTP / WebSocket）
+  - [ ] channel 生成与绑定策略：同设备/同 app/同 kit 的 session 如何映射到 channelId
+  - [ ] 断线重连 + 去重（eventId/seq）+ backfill（history）策略
+- [ ] KitStudio “项目化”：保存最近打开的 kit / 会话 / 设备 / attach 配置（workspace profile）
+- [ ] 录制/回放（真实宿主）：可把 Remote Attach 收到的 envelopes 直接导出为 fixture，并一键进入回放模式
+- [ ] 发布与分发：
+  - [ ] Electron 打包（可选）：生成可分发安装包（含 auto-update 预留）
+  - [ ] 版本标识：`/api/health` 输出版本号/commit（用于排查“旧 server 常驻”问题）
+- [ ] 安全与隔离：
+  - [ ] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入
+  - [ ] 输入法宿主接线需鉴权（token/一次性 code/本机回环限制）
+  - [ ] 最小权限：Remote Host 模式默认禁用，需显式开启并提示风险
 
 ## 约定
 
