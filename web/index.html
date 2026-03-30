@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KitStudio</title>
+    <script>
+      (function () {
+        const storageKey = "kitstudio.theme";
+        const stored = localStorage.getItem(storageKey);
+        const preference = stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+        const systemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const theme = preference === "system" ? (systemDark ? "dark" : "light") : preference;
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.themePreference = preference;
+      })();
+    </script>
     <link rel="stylesheet" href="/web/styles.css" />
   </head>
   <body>
@@ -15,13 +27,58 @@
       <div class="toolbar">
         <label class="inline">
           <span class="muted">Kit</span>
-          <select id="kitSelect"></select>
+          <select
+            id="kitSelect"
+            class="h-9 w-auto min-w-[220px] rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+          ></select>
         </label>
-        <button id="openKitButton" type="button">打开</button>
-        <button id="reloadKitButton" type="button" class="ghost">重载</button>
-        <button id="clearLogButton" type="button" class="ghost">清空日志</button>
-        <button id="exportSessionButton" type="button" class="ghost">导出会话</button>
-        <button id="importSessionButton" type="button" class="ghost">导入会话</button>
+        <button
+          id="openKitButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+        >
+          打开
+        </button>
+        <button
+          id="reloadKitButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+        >
+          重载
+        </button>
+        <button
+          id="clearLogButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+        >
+          清空日志
+        </button>
+        <button
+          id="exportSessionButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+        >
+          导出会话
+        </button>
+        <button
+          id="importSessionButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+        >
+          导入会话
+        </button>
+        <label class="inline">
+          <span class="muted">主题</span>
+          <select
+            id="themeSelect"
+            class="h-9 w-auto rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="主题"
+          >
+            <option value="system">系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
         <input id="importSessionFile" type="file" accept="application/json" hidden />
       </div>
     </header>
@@ -42,7 +99,12 @@
           </div>
           <div class="row row--tight">
             <label class="inline inline--checkbox">
-              <input id="fixtureModeCheckbox" type="checkbox" disabled />
+              <input
+                id="fixtureModeCheckbox"
+                type="checkbox"
+                class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                disabled
+              />
               <span class="muted">Fixture 模式（使用导入会话响应）</span>
             </label>
           </div>
@@ -51,9 +113,27 @@
         <article class="card">
           <h2>Permissions</h2>
           <div class="row">
-            <button id="grantAllButton" type="button" class="ghost">全选</button>
-            <button id="revokeAllButton" type="button" class="ghost">全不选</button>
-            <button id="syncPermissionsButton" type="button">同步</button>
+            <button
+              id="grantAllButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              全选
+            </button>
+            <button
+              id="revokeAllButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              全不选
+            </button>
+            <button
+              id="syncPermissionsButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+            >
+              同步
+            </button>
           </div>
           <div id="permissionsList" class="checklist"></div>
         </article>
@@ -61,16 +141,36 @@
         <article class="card">
           <h2>Context</h2>
           <div class="row">
-            <button id="syncContextButton" type="button">context.sync</button>
-            <button id="resetContextButton" type="button" class="ghost">重置</button>
+            <button
+              id="syncContextButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+            >
+              context.sync
+            </button>
+            <button
+              id="resetContextButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              重置
+            </button>
           </div>
-          <textarea id="contextEditor" spellcheck="false"></textarea>
+          <textarea
+            id="contextEditor"
+            class="flex min-h-[180px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+            spellcheck="false"
+          ></textarea>
           <div class="hint">提示：这里编辑的是宿主侧 context 快照（JSON）。</div>
         </article>
 
         <article class="card">
           <h2>Target Input</h2>
-          <textarea id="targetInput" placeholder="这里模拟目标输入框（candidate.insert/replace 会写到这里）"></textarea>
+          <textarea
+            id="targetInput"
+            class="flex min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+            placeholder="这里模拟目标输入框（candidate.insert/replace 会写到这里）"
+          ></textarea>
         </article>
       </section>
 
@@ -102,22 +202,46 @@
             <div class="row row--tight">
               <label class="inline filter">
                 <span class="muted">Filter</span>
-                <input id="logFilterInput" type="search" placeholder="type / keyword" aria-label="Bridge log filter" />
+                <input
+                  id="logFilterInput"
+                  class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  type="search"
+                  placeholder="type / keyword"
+                  aria-label="Bridge log filter"
+                />
               </label>
               <label class="inline inline--checkbox">
-                <input id="showUiToHostCheckbox" type="checkbox" checked />
+                <input
+                  id="showUiToHostCheckbox"
+                  class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  type="checkbox"
+                  checked
+                />
                 <span class="muted">ui→host</span>
               </label>
               <label class="inline inline--checkbox">
-                <input id="showHostToUiCheckbox" type="checkbox" checked />
+                <input
+                  id="showHostToUiCheckbox"
+                  class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  type="checkbox"
+                  checked
+                />
                 <span class="muted">host→ui</span>
               </label>
               <label class="inline inline--checkbox">
-                <input id="onlyErrorsCheckbox" type="checkbox" />
+                <input
+                  id="onlyErrorsCheckbox"
+                  class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  type="checkbox"
+                />
                 <span class="muted">仅错误</span>
               </label>
               <label class="inline inline--checkbox">
-                <input id="threadByReplyToCheckbox" type="checkbox" />
+                <input
+                  id="threadByReplyToCheckbox"
+                  class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  type="checkbox"
+                />
                 <span class="muted">线程</span>
               </label>
             </div>
@@ -131,18 +255,52 @@
             <div class="row row--tight">
               <label class="inline">
                 <span class="muted">Scope</span>
-                <select id="storageScopeSelect"></select>
+                <select
+                  id="storageScopeSelect"
+                  class="h-9 w-auto rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                ></select>
               </label>
               <label class="inline filter">
                 <span class="muted">Key</span>
-                <input id="storageFilterInput" type="search" placeholder="filter keys" aria-label="Storage key filter" />
+                <input
+                  id="storageFilterInput"
+                  class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  type="search"
+                  placeholder="filter keys"
+                  aria-label="Storage key filter"
+                />
               </label>
-              <button id="storagePushSyncButton" type="button">storage.sync</button>
+              <button
+                id="storagePushSyncButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+              >
+                storage.sync
+              </button>
             </div>
             <div class="row row--tight">
-              <input id="storageNewKeyInput" type="text" placeholder="new key" aria-label="New storage key" />
-              <button id="storageCreateKeyButton" type="button" class="ghost">创建</button>
-              <button id="storageDeleteKeyButton" type="button" class="ghost" disabled>删除</button>
+              <input
+                id="storageNewKeyInput"
+                class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                type="text"
+                placeholder="new key"
+                aria-label="New storage key"
+              />
+              <button
+                id="storageCreateKeyButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground"
+              >
+                创建
+              </button>
+              <button
+                id="storageDeleteKeyButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground"
+                disabled
+              >
+                删除
+              </button>
             </div>
 
             <div class="storage">
@@ -152,10 +310,29 @@
                   <div class="muted">Selected</div>
                   <div id="storageSelectedKey" class="mono">-</div>
                 </div>
-                <textarea id="storageValueEditor" spellcheck="false" placeholder="Select a key to edit JSON value"></textarea>
+                <textarea
+                  id="storageValueEditor"
+                  class="flex min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+                  spellcheck="false"
+                  placeholder="Select a key to edit JSON value"
+                ></textarea>
                 <div class="row row--tight">
-                  <button id="storageSaveValueButton" type="button" disabled>保存</button>
-                  <button id="storageResetValueButton" type="button" class="ghost" disabled>还原</button>
+                  <button
+                    id="storageSaveValueButton"
+                    type="button"
+                    class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                    disabled
+                  >
+                    保存
+                  </button>
+                  <button
+                    id="storageResetValueButton"
+                    type="button"
+                    class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                    disabled
+                  >
+                    还原
+                  </button>
                 </div>
                 <div id="storageEditorHint" class="hint">提示：Storage scope 默认按 kitId 隔离；你也可以切到 global 共享空间。</div>
               </div>
@@ -164,7 +341,13 @@
 
           <div id="panel-network" class="panel" role="tabpanel" aria-labelledby="tab-network" data-panel="network" hidden>
             <div class="row row--tight">
-              <button id="networkClearButton" type="button" class="ghost">清空</button>
+              <button
+                id="networkClearButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                清空
+              </button>
               <div class="muted">基于 Host Simulator 的 `network.fetch` 代理结果</div>
             </div>
             <div class="network">
@@ -175,8 +358,20 @@
 
           <div id="panel-files" class="panel" role="tabpanel" aria-labelledby="tab-files" data-panel="files" hidden>
             <div class="row row--tight">
-              <button id="filesRefreshButton" type="button">刷新</button>
-              <button id="filesUploadButton" type="button" class="ghost">上传到 FileStore</button>
+              <button
+                id="filesRefreshButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+              >
+                刷新
+              </button>
+              <button
+                id="filesUploadButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                上传到 FileStore
+              </button>
               <div class="muted">供 `files.pick` / `network.fetch bodyRef` 使用</div>
             </div>
             <div class="files">
@@ -187,8 +382,20 @@
 
           <div id="panel-tasks" class="panel" role="tabpanel" aria-labelledby="tab-tasks" data-panel="tasks" hidden>
             <div class="row row--tight">
-              <button id="tasksSyncButton" type="button">tasks.sync</button>
-              <button id="tasksClearButton" type="button" class="ghost">清空</button>
+              <button
+                id="tasksSyncButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+              >
+                tasks.sync
+              </button>
+              <button
+                id="tasksClearButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                清空
+              </button>
               <div class="muted">Host Simulator 生成的 task.update</div>
             </div>
             <div class="tasks">
@@ -205,8 +412,22 @@
         <h3 id="actionDialogTitle">Action</h3>
         <div id="actionDialogBody" class="dialog-body"></div>
         <div class="dialog-actions">
-          <button id="actionDialogCancel" type="submit" value="cancel" class="ghost">取消</button>
-          <button id="actionDialogConfirm" type="submit" value="ok">继续</button>
+          <button
+            id="actionDialogCancel"
+            type="submit"
+            value="cancel"
+            class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground"
+          >
+            取消
+          </button>
+          <button
+            id="actionDialogConfirm"
+            type="submit"
+            value="ok"
+            class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+          >
+            继续
+          </button>
         </div>
       </form>
     </dialog>

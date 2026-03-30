@@ -5,7 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "node ./src/server.mjs",
-    "start": "node ./src/server.mjs"
+    "start": "node ./src/server.mjs",
+    "css:build": "tailwindcss -c tailwind.config.cjs -i ./web/styles.src.css -o ./web/styles.css",
+    "css:watch": "tailwindcss -c tailwind.config.cjs -i ./web/styles.src.css -o ./web/styles.css --watch"
+  },
+  "devDependencies": {
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17"
   }
 }
-

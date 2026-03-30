@@ -15,6 +15,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 
 - `http://127.0.0.1:39001/`
 
+## UI（shadcn/ui + 主题）
+
+- UI 使用 shadcn/ui 风格（Tailwind + CSS variables tokens），并支持 Light / Dark / System 主题切换（右上角「主题」）。
+- 若你要改 UI 样式：先执行 `npm install`，然后执行 `npm run css:watch`（或 `npm run css:build`）。
+
 ## 端到端测试（agent-browser / vercel-labs）
 
 ```powershell

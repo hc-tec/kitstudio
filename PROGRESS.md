@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-30T19:34:00+08:00  
+> 更新时间：2026-03-30T21:08:54+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -37,6 +37,10 @@
     - Accessibility：`role=tablist/tab/tabpanel`、可见 `:focus-visible`
     - Interaction：Tab/列表选中态、hover/active、禁用态
     - 信息层级：右侧多面板收敛为 tabs，减少滚动与信息噪音
+- UI（shadcn/ui + Light/Dark/System）：
+  - 引入 Tailwind（用于 shadcn/ui 风格 tokens + 组件 class 组合），并保留现有 DOM/ID（避免影响 E2E 与业务逻辑）：`tailwind.config.cjs`、`web/styles.src.css`
+  - 支持 Light / Dark / System 主题切换（localStorage：`kitstudio.theme`），并在首屏脚本提前应用主题避免闪烁：`web/index.html`、`web/app.js`
+  - 控件（Button/Input/Select/Textarea/Checkbox）使用 shadcn/ui 的 Tailwind class 组合（不自造组件库）
 - E2E（agent-browser / vercel-labs）：
   - 新增稳定回环端点：`src/server.mjs` 的 `GET/POST /api/e2e/echo`
   - E2E 脚本：`scripts/e2e.ps1`（调用 `npx --yes agent-browser ... --json`；输出重定向到 `e2e/logs/`）

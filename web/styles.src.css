@@ -1,0 +1,421 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
+
+    --primary: 222.2 47.4% 11.2%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
+
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+
+    --accent: 210 40% 96.1%;
+    --accent-foreground: 222.2 47.4% 11.2%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 222.2 84% 4.9%;
+
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    color-scheme: dark;
+
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+
+    --card: 222.2 84% 4.9%;
+    --card-foreground: 210 40% 98%;
+
+    --popover: 222.2 84% 4.9%;
+    --popover-foreground: 210 40% 98%;
+
+    --primary: 210 40% 98%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+
+    --secondary: 217.2 32.6% 17.5%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 217.2 32.6% 17.5%;
+    --muted-foreground: 215 20.2% 65.1%;
+
+    --accent: 217.2 32.6% 17.5%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 217.2 32.6% 17.5%;
+    --input: 217.2 32.6% 17.5%;
+    --ring: 212.7 26.8% 83.9%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    @apply h-full;
+  }
+
+  body {
+    @apply m-0 bg-background text-foreground font-sans;
+  }
+}
+
+@layer components {
+  .muted {
+    @apply text-muted-foreground text-xs;
+  }
+
+  .mono {
+    @apply font-mono text-xs;
+  }
+
+  .topbar {
+    @apply flex items-center justify-between gap-3 border-b px-3 py-3;
+    background: linear-gradient(to bottom, hsl(var(--background)), hsl(var(--background) / 0.6));
+  }
+
+  .brand {
+    @apply flex items-baseline gap-2;
+  }
+
+  .toolbar {
+    @apply flex items-center flex-wrap gap-2;
+  }
+
+  .inline {
+    @apply flex items-center gap-2;
+  }
+
+  .inline--checkbox {
+    @apply gap-2;
+  }
+
+  .layout {
+    @apply grid flex-1 min-h-0;
+    grid-template-columns: 360px 1fr 420px;
+  }
+
+  .pane {
+    @apply min-w-0 overflow-hidden border-r;
+  }
+
+  .pane--left,
+  .pane--center,
+  .pane--right {
+    @apply min-w-0;
+  }
+
+  .pane--left {
+    @apply flex flex-col gap-3 p-3 overflow-auto;
+  }
+
+  .pane--center {
+    @apply flex flex-col overflow-hidden;
+  }
+
+  .pane--right {
+    @apply border-r-0 p-3 overflow-hidden;
+  }
+
+  .frame-header {
+    @apply flex items-center justify-between gap-3 border-b bg-muted/30 px-3 py-2;
+  }
+
+  iframe {
+    @apply flex-1 w-full border-0 bg-background;
+  }
+
+  .card {
+    @apply rounded-lg border bg-card text-card-foreground shadow-sm p-3;
+  }
+
+  .card h2 {
+    @apply m-0 mb-2 text-sm font-semibold tracking-tight;
+  }
+
+  .card--log {
+    @apply h-full flex flex-col;
+  }
+
+  .card-header {
+    @apply flex items-end justify-between gap-3 flex-wrap mb-2;
+  }
+
+  .card-title {
+    @apply flex flex-col gap-1;
+  }
+
+  .tabs {
+    @apply flex items-center flex-wrap gap-2;
+  }
+
+  .tab {
+    @apply inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium bg-muted text-muted-foreground transition-colors;
+  }
+
+  .tab:hover {
+    @apply bg-muted/80 text-foreground;
+  }
+
+  .tab[aria-selected="true"] {
+    @apply bg-background text-foreground shadow-sm;
+  }
+
+  .panel {
+    @apply flex-1 min-h-0 flex flex-col gap-3;
+  }
+
+  .kv {
+    @apply grid gap-x-3 gap-y-1 font-mono text-xs;
+    grid-template-columns: 90px 1fr;
+  }
+
+  .k {
+    @apply text-muted-foreground;
+  }
+
+  .v {
+    @apply truncate;
+  }
+
+  .row {
+    @apply flex items-center gap-2 mb-2;
+  }
+
+  .row--tight {
+    @apply gap-2 mb-3 flex-wrap;
+  }
+
+  .filter {
+    @apply flex-1 min-w-[220px];
+  }
+
+  .filter input {
+    @apply flex-1 min-w-[160px];
+  }
+
+  .filter span {
+    @apply whitespace-nowrap;
+  }
+
+  .hint {
+    @apply mt-1 text-xs text-muted-foreground;
+  }
+
+  .checklist {
+    @apply grid gap-2 text-xs font-mono;
+  }
+
+  .checklist label {
+    @apply flex items-center gap-2;
+  }
+
+  .log {
+    @apply grid flex-1 min-h-0 gap-3;
+    grid-template-rows: 1fr 260px;
+  }
+
+  .log-list {
+    @apply overflow-auto rounded-lg border bg-muted/30;
+  }
+
+  .log-details {
+    @apply m-0 overflow-auto rounded-lg border bg-muted/20 p-3 font-mono text-xs;
+  }
+
+  .log-item {
+    @apply grid items-center gap-3 border-b px-3 py-2 font-mono text-xs cursor-pointer;
+    grid-template-columns: 92px 1fr 120px;
+  }
+
+  .log-item:hover {
+    @apply bg-accent/20;
+  }
+
+  .log-item--selected {
+    @apply bg-accent/30;
+    box-shadow: inset 2px 0 0 0 hsl(var(--ring));
+  }
+
+  .log-item--invalid .type,
+  .log-item--error .type {
+    @apply text-destructive;
+  }
+
+  .log-item .dir {
+    @apply text-muted-foreground;
+  }
+
+  .log-item .type {
+    @apply truncate;
+  }
+
+  .log-item .time {
+    @apply text-muted-foreground text-right;
+  }
+
+  .thread-toggle {
+    @apply inline-flex items-center justify-center w-6 h-6 rounded-md border border-transparent bg-transparent text-muted-foreground;
+  }
+
+  .thread-toggle:hover {
+    @apply bg-accent text-foreground border-border;
+  }
+
+  .thread-branch {
+    @apply inline-flex items-center justify-center w-6 h-6 text-muted-foreground/70;
+  }
+
+  .log-item--child {
+    @apply opacity-95;
+  }
+
+  .storage,
+  .network,
+  .files,
+  .tasks {
+    @apply grid flex-1 min-h-0 gap-3;
+    grid-template-rows: 1fr 260px;
+  }
+
+  .storage {
+    grid-template-rows: 180px 1fr;
+  }
+
+  .storage-list,
+  .network-list,
+  .files-list,
+  .tasks-list {
+    @apply overflow-auto rounded-lg border bg-muted/30;
+  }
+
+  .network-details,
+  .files-details,
+  .tasks-details {
+    @apply m-0 overflow-auto rounded-lg border bg-muted/20 p-3 font-mono text-xs;
+  }
+
+  .storage-item,
+  .network-item,
+  .files-item,
+  .tasks-item {
+    @apply grid gap-3 border-b px-3 py-2 font-mono text-xs cursor-pointer;
+    grid-template-columns: 1fr 110px;
+  }
+
+  .storage-item:hover,
+  .network-item:hover,
+  .files-item:hover,
+  .tasks-item:hover {
+    @apply bg-accent/20;
+  }
+
+  .storage-item--selected,
+  .network-item--selected,
+  .files-item--selected,
+  .tasks-item--selected {
+    @apply bg-accent/30;
+    box-shadow: inset 2px 0 0 0 hsl(var(--ring));
+  }
+
+  .storage-item .key,
+  .network-item .key,
+  .files-item .key,
+  .tasks-item .key {
+    @apply truncate;
+  }
+
+  .storage-item .meta,
+  .network-item .meta,
+  .files-item .meta,
+  .tasks-item .meta {
+    @apply text-muted-foreground text-right whitespace-nowrap;
+  }
+
+  .storage-editor {
+    @apply flex flex-col gap-2 min-h-0;
+  }
+
+  .storage-meta {
+    @apply mb-0;
+  }
+
+  .dialog::backdrop {
+    @apply bg-black/50;
+  }
+
+  .dialog {
+    @apply rounded-lg border bg-popover text-popover-foreground p-0 shadow-lg;
+    width: min(560px, calc(100vw - 24px));
+  }
+
+  .dialog-inner {
+    @apply flex flex-col gap-3 p-4;
+  }
+
+  .dialog-inner h3 {
+    @apply m-0 text-base font-semibold;
+  }
+
+  .dialog-body {
+    @apply text-sm leading-relaxed;
+  }
+
+  .dialog-actions {
+    @apply flex justify-end gap-2 flex-wrap;
+  }
+}
+
+@media (max-width: 1200px) {
+  .layout {
+    grid-template-columns: 360px minmax(0, 1fr);
+    grid-template-rows: 1fr 420px;
+  }
+
+  .pane--right {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    border-top: 1px solid hsl(var(--border));
+  }
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 480px 520px;
+    height: auto;
+  }
+
+  .pane {
+    border-right: none;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .pane--right {
+    border-top: none;
+    border-bottom: none;
+  }
+}

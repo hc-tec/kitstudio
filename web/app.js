@@ -6,6 +6,7 @@ const elements = {
   exportSessionButton: document.getElementById("exportSessionButton"),
   importSessionButton: document.getElementById("importSessionButton"),
   importSessionFile: document.getElementById("importSessionFile"),
+  themeSelect: document.getElementById("themeSelect"),
   kitFrame: document.getElementById("kitFrame"),
   frameUrl: document.getElementById("frameUrl"),
   sessionChannel: document.getElementById("sessionChannel"),
@@ -63,6 +64,7 @@ const elements = {
 
 const PROTOCOL_VERSION = "1.0.0";
 const WRAPPER_KEY = "__kitstudioEnvelope";
+const THEME_STORAGE_KEY = "kitstudio.theme";
 
 function nowIso() {
   return new Date().toISOString();
@@ -99,6 +101,105 @@ function isPlainObject(value) {
 
 function safeText(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function normalizeThemePreference(value) {
+  const text = safeText(value);
+  if (text === "light" || text === "dark" || text === "system") {
+    return text;
+  }
+  return null;
+}
+
+function getThemePreference() {
+  const fromDataset = normalizeThemePreference(document.documentElement?.dataset?.themePreference);
+  if (fromDataset) {
+    return fromDataset;
+  }
+
+  try {
+    const stored = normalizeThemePreference(localStorage.getItem(THEME_STORAGE_KEY));
+    if (stored) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+
+  return "system";
+}
+
+function getSystemTheme() {
+  try {
+    const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    if (mq && mq.matches) {
+      return "dark";
+    }
+  } catch {
+    // ignore
+  }
+  return "light";
+}
+
+function resolveTheme(preference) {
+  const normalized = normalizeThemePreference(preference) || "system";
+  return normalized === "system" ? getSystemTheme() : normalized;
+}
+
+function applyThemePreference(preference, { persist = true } = {}) {
+  const normalized = normalizeThemePreference(preference) || "system";
+  const theme = resolveTheme(normalized);
+
+  try {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themePreference = normalized;
+  } catch {
+    // ignore
+  }
+
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function initThemeControls() {
+  if (!elements.themeSelect) {
+    return;
+  }
+
+  const preference = getThemePreference();
+  elements.themeSelect.value = preference;
+  applyThemePreference(preference, { persist: false });
+
+  elements.themeSelect.addEventListener("change", () => {
+    applyThemePreference(elements.themeSelect.value, { persist: true });
+  });
+
+  try {
+    const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    if (!mq) {
+      return;
+    }
+
+    const handler = () => {
+      if (getThemePreference() === "system") {
+        applyThemePreference("system", { persist: false });
+      }
+    };
+
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", handler);
+    } else if (typeof mq.addListener === "function") {
+      mq.addListener(handler);
+    }
+  } catch {
+    // ignore
+  }
 }
 
 function defaultContext() {
@@ -901,6 +1002,8 @@ function updatePermissionsUi() {
     const label = document.createElement("label");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
+    checkbox.className =
+      "h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
     checkbox.checked = state.grantedPermissions.has(permission);
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) {
@@ -2233,6 +2336,8 @@ function openKit(kitId) {
 }
 
 async function bootstrap() {
+  initThemeControls();
+
   setStatus();
   setActivePanel(state.activePanel);
   elements.contextEditor.value = prettyJson(state.context);
