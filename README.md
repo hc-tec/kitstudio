@@ -23,6 +23,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 ## IME 视角（手机预览）
 
 - 中间 Runner 右上角「视角」支持 IME 面板/Inline 的固定 viewport（更贴近“输入法功能件”的真实尺寸）。
+- Runner 右上角支持「缩放」（默认 90%）与「键盘」（mock，高度可选）以便做更逼真的比例验收；两者会持久化到 localStorage。
 - 默认 IME 视角会显示“假手机屏幕”（bezel + status bar + app placeholder），并将 IME 面板锚定在屏幕底部；`桌面自适应` 会自动还原为全尺寸。
 
 ## Host Events（宿主主动推送）
@@ -30,6 +31,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 - 左侧 `Host Events` 支持模拟：
   - `binding.invoke`（用于 `bridge-debugger` 验收绑定触发链路）
   - `send.intercept.ime_action.intent`（用于拦截器/策略调试）
+
+## Remote Attach（HTTP/SSE）
+
+- 左侧 `Remote Attach` 输入 `channel` 并连接后，会通过 SSE 订阅：`GET /api/attach/stream?channelId=<channel>`
+- 连接时会自动拉取最近 history（limit=200），并按 `eventId` 去重；日志时间戳使用 `receivedAtEpochMs`（更贴近真实发生时间）。
+- 外部宿主可推送 envelopes：`POST /api/attach/envelope`（body: `{ channelId, direction, envelope }`）
 
 ## 端到端测试（agent-browser / vercel-labs）
 
@@ -49,7 +56,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - 本脚本按 `vercel-labs/agent-browser` README 的 CLI 工作流跑 E2E（`open/wait/select/click/upload/get/eval`）。
 - 为避免 Windows PowerShell 捕获输出导致 agent-browser daemon 首次启动卡住，脚本内部通过 `cmd.exe` 重定向输出文件来读取 `--json` 结果（详见 `e2e/logs/`，已忽略）。
 - kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
-- 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser install`
+- agent-browser 版本默认固定为 `0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 因上游版本缺失报 `ETARGET`。
+- 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser@0.23.0 install`
 - 当前覆盖：
   - `file-upload-lab`：`files.pick` + `network.fetch(bodyRef)`
   - `bridge-debugger`：模拟 `binding.invoke`

@@ -191,6 +191,9 @@
     width: calc(var(--device-width, 360px) + 56px);
     height: calc(var(--device-height, 760px) + 56px);
     @apply flex items-center justify-center;
+    transform: scale(var(--runner-scale, 1));
+    transform-origin: top center;
+    transition: transform 180ms ease;
   }
 
   .device-bezel {
@@ -319,7 +322,7 @@
 
   .device-ime-slot {
     padding: 10px 0 18px;
-    @apply flex items-end justify-center;
+    @apply flex flex-col items-center justify-end gap-3;
     background: linear-gradient(to top, hsl(var(--background) / 0.78), transparent 55%);
   }
 
@@ -330,6 +333,7 @@
   .runner-stage[data-preset="desktop"] .device-frame {
     width: 100%;
     height: 100%;
+    transform: none;
   }
 
   .runner-stage[data-preset="desktop"] .device-bezel {
@@ -361,6 +365,39 @@
     padding: 0;
     background: transparent;
     @apply flex-1 items-stretch;
+  }
+
+  .keyboard-mock {
+    width: var(--device-width, 360px);
+    height: var(--keyboard-height, 0px);
+    @apply rounded-2xl border border-border/60 bg-muted/30 p-2 shadow-inner;
+    @apply flex flex-col gap-2;
+    pointer-events: none;
+  }
+
+  .keyboard-row {
+    @apply flex gap-2 flex-1;
+  }
+
+  .keyboard-key {
+    @apply flex-1 rounded-xl border border-border/50 bg-background/60;
+    box-shadow:
+      0 1px 0 hsl(var(--background) / 0.45) inset,
+      0 10px 18px hsl(var(--foreground) / 0.08);
+  }
+
+  .keyboard-key--meta {
+    @apply flex-[1.2];
+  }
+
+  .keyboard-key--space {
+    @apply flex-[4.5];
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .device-frame {
+      transition: none;
+    }
   }
 
   .card {

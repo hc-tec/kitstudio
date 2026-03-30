@@ -8,8 +8,11 @@ const elements = {
   importSessionFile: document.getElementById("importSessionFile"),
   themeSelect: document.getElementById("themeSelect"),
   runnerPresetSelect: document.getElementById("runnerPresetSelect"),
+  runnerScaleSelect: document.getElementById("runnerScaleSelect"),
+  keyboardMockSelect: document.getElementById("keyboardMockSelect"),
   runnerStage: document.getElementById("runnerStage"),
   runnerViewport: document.getElementById("runnerViewport"),
+  keyboardMock: document.getElementById("keyboardMock"),
   kitFrame: document.getElementById("kitFrame"),
   frameUrl: document.getElementById("frameUrl"),
   sessionChannel: document.getElementById("sessionChannel"),
@@ -17,6 +20,10 @@ const elements = {
   sessionSurface: document.getElementById("sessionSurface"),
   sessionId: document.getElementById("sessionId"),
   fixtureModeCheckbox: document.getElementById("fixtureModeCheckbox"),
+  remoteChannelInput: document.getElementById("remoteChannelInput"),
+  remoteConnectButton: document.getElementById("remoteConnectButton"),
+  remoteDisconnectButton: document.getElementById("remoteDisconnectButton"),
+  remoteAttachStatus: document.getElementById("remoteAttachStatus"),
   permissionsList: document.getElementById("permissionsList"),
   grantAllButton: document.getElementById("grantAllButton"),
   revokeAllButton: document.getElementById("revokeAllButton"),
@@ -71,6 +78,9 @@ const PROTOCOL_VERSION = "1.0.0";
 const WRAPPER_KEY = "__kitstudioEnvelope";
 const THEME_STORAGE_KEY = "kitstudio.theme";
 const RUNNER_PRESET_STORAGE_KEY = "kitstudio.runnerPreset";
+const RUNNER_SCALE_STORAGE_KEY = "kitstudio.runnerScale";
+const KEYBOARD_MOCK_STORAGE_KEY = "kitstudio.keyboardMock";
+const REMOTE_ATTACH_CHANNEL_STORAGE_KEY = "kitstudio.remoteAttach.channelId";
 
 function nowIso() {
   return new Date().toISOString();
@@ -210,10 +220,22 @@ function initThemeControls() {
 
 const RUNNER_PRESETS = {
   "ime-panel": { width: 360, height: 320, align: "center" },
+  "ime-panel-compact": { width: 360, height: 280, align: "center" },
   "ime-panel-wide": { width: 412, height: 320, align: "center" },
   "ime-inline": { width: 360, height: 200, align: "center" },
   desktop: { width: null, height: null, align: "top" }
 };
+
+const RUNNER_SCALE_OPTIONS = [0.7, 0.8, 0.9, 1, 1.1, 1.2];
+const DEFAULT_RUNNER_SCALE = 0.9;
+
+const KEYBOARD_MOCK_PRESETS = {
+  off: 0,
+  160: 160,
+  220: 220,
+  280: 280
+};
+const DEFAULT_KEYBOARD_MOCK_PRESET = "off";
 
 function normalizeRunnerPreset(value) {
   const text = safeText(value);
@@ -284,6 +306,9 @@ function applyRunnerPreset(preset, { persist = true } = {}) {
       // ignore
     }
   }
+
+  applyRunnerScale(getRunnerScalePreference(), { persist: false });
+  applyKeyboardMockPreset(getKeyboardMockPreference(), { persist: false });
 }
 
 function initRunnerPresetControls() {
@@ -297,6 +322,395 @@ function initRunnerPresetControls() {
   elements.runnerPresetSelect.addEventListener("change", () => {
     applyRunnerPreset(elements.runnerPresetSelect.value, { persist: true });
   });
+}
+
+function normalizeRunnerScale(value) {
+  const text = safeText(value);
+  if (!text) {
+    return null;
+  }
+  const parsed = Number.parseFloat(text);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+
+  const matched = RUNNER_SCALE_OPTIONS.find((option) => Math.abs(option - parsed) < 0.001);
+  return matched ?? null;
+}
+
+function getRunnerScalePreference() {
+  const fromDataset = normalizeRunnerScale(document.documentElement?.dataset?.runnerScale);
+  if (fromDataset != null) {
+    return fromDataset;
+  }
+
+  try {
+    const stored = normalizeRunnerScale(localStorage.getItem(RUNNER_SCALE_STORAGE_KEY));
+    if (stored != null) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+
+  return DEFAULT_RUNNER_SCALE;
+}
+
+function applyRunnerScale(scale, { persist = true } = {}) {
+  const resolved = normalizeRunnerScale(scale) ?? DEFAULT_RUNNER_SCALE;
+  const isDesktop = normalizeRunnerPreset(elements.runnerStage?.dataset?.preset) === "desktop";
+
+  if (elements.runnerStage) {
+    if (isDesktop) {
+      elements.runnerStage.style.removeProperty("--runner-scale");
+    } else {
+      elements.runnerStage.style.setProperty("--runner-scale", String(resolved));
+    }
+  }
+
+  try {
+    document.documentElement.dataset.runnerScale = String(resolved);
+  } catch {
+    // ignore
+  }
+
+  if (elements.runnerScaleSelect) {
+    elements.runnerScaleSelect.value = String(resolved);
+    elements.runnerScaleSelect.disabled = isDesktop;
+  }
+
+  if (persist) {
+    try {
+      localStorage.setItem(RUNNER_SCALE_STORAGE_KEY, String(resolved));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function initRunnerScaleControls() {
+  if (!elements.runnerScaleSelect) {
+    return;
+  }
+
+  const preference = getRunnerScalePreference();
+  applyRunnerScale(preference, { persist: false });
+
+  elements.runnerScaleSelect.addEventListener("change", () => {
+    applyRunnerScale(elements.runnerScaleSelect.value, { persist: true });
+  });
+}
+
+function normalizeKeyboardMockPreset(value) {
+  const text = safeText(value);
+  if (!text) {
+    return null;
+  }
+  if (Object.prototype.hasOwnProperty.call(KEYBOARD_MOCK_PRESETS, text)) {
+    return text;
+  }
+  return null;
+}
+
+function getKeyboardMockPreference() {
+  const fromDataset = normalizeKeyboardMockPreset(document.documentElement?.dataset?.keyboardMock);
+  if (fromDataset) {
+    return fromDataset;
+  }
+
+  try {
+    const stored = normalizeKeyboardMockPreset(localStorage.getItem(KEYBOARD_MOCK_STORAGE_KEY));
+    if (stored) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+
+  return DEFAULT_KEYBOARD_MOCK_PRESET;
+}
+
+function ensureKeyboardMockBuilt() {
+  const container = elements.keyboardMock;
+  if (!container || container.dataset.built === "1") {
+    return;
+  }
+
+  container.dataset.built = "1";
+  container.replaceChildren();
+
+  function makeRow(keyCount, { space = false } = {}) {
+    const row = document.createElement("div");
+    row.className = "keyboard-row";
+    if (space) {
+      row.classList.add("keyboard-row--space");
+      const left = document.createElement("div");
+      left.className = "keyboard-key keyboard-key--meta";
+      const spaceKey = document.createElement("div");
+      spaceKey.className = "keyboard-key keyboard-key--space";
+      const right = document.createElement("div");
+      right.className = "keyboard-key keyboard-key--meta";
+      row.append(left, spaceKey, right);
+      return row;
+    }
+
+    for (let i = 0; i < keyCount; i += 1) {
+      const key = document.createElement("div");
+      key.className = "keyboard-key";
+      row.append(key);
+    }
+    return row;
+  }
+
+  container.append(makeRow(10), makeRow(10), makeRow(10), makeRow(3, { space: true }));
+}
+
+function applyKeyboardMockPreset(preset, { persist = true } = {}) {
+  const resolved = normalizeKeyboardMockPreset(preset) || DEFAULT_KEYBOARD_MOCK_PRESET;
+  const isDesktop = normalizeRunnerPreset(elements.runnerStage?.dataset?.preset) === "desktop";
+  const height = KEYBOARD_MOCK_PRESETS[resolved] ?? 0;
+
+  if (elements.keyboardMockSelect) {
+    elements.keyboardMockSelect.value = resolved;
+    elements.keyboardMockSelect.disabled = isDesktop;
+  }
+
+  if (elements.keyboardMock) {
+    if (isDesktop || height <= 0) {
+      elements.keyboardMock.hidden = true;
+      elements.keyboardMock.style.removeProperty("--keyboard-height");
+    } else {
+      ensureKeyboardMockBuilt();
+      elements.keyboardMock.hidden = false;
+      elements.keyboardMock.style.setProperty("--keyboard-height", `${height}px`);
+    }
+  }
+
+  try {
+    document.documentElement.dataset.keyboardMock = resolved;
+  } catch {
+    // ignore
+  }
+
+  if (persist) {
+    try {
+      localStorage.setItem(KEYBOARD_MOCK_STORAGE_KEY, resolved);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function initKeyboardMockControls() {
+  if (!elements.keyboardMockSelect) {
+    return;
+  }
+
+  const preference = getKeyboardMockPreference();
+  applyKeyboardMockPreset(preference, { persist: false });
+
+  elements.keyboardMockSelect.addEventListener("change", () => {
+    applyKeyboardMockPreset(elements.keyboardMockSelect.value, { persist: true });
+  });
+}
+
+function normalizeRemoteAttachChannel(value) {
+  const text = safeText(value);
+  if (!text) {
+    return null;
+  }
+  return text.length > 160 ? text.slice(0, 160) : text;
+}
+
+function getRemoteAttachChannelPreference() {
+  try {
+    const stored = normalizeRemoteAttachChannel(localStorage.getItem(REMOTE_ATTACH_CHANNEL_STORAGE_KEY));
+    if (stored) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function persistRemoteAttachChannel(channelId) {
+  const normalized = normalizeRemoteAttachChannel(channelId);
+  if (!normalized) {
+    return;
+  }
+  try {
+    localStorage.setItem(REMOTE_ATTACH_CHANNEL_STORAGE_KEY, normalized);
+  } catch {
+    // ignore
+  }
+}
+
+function setRemoteAttachStatus(status, { error = null } = {}) {
+  state.remoteAttach.status = status;
+  state.remoteAttach.lastError = error;
+  updateRemoteAttachUi();
+}
+
+function updateRemoteAttachUi() {
+  if (!elements.remoteAttachStatus) {
+    return;
+  }
+
+  const channelId = state.remoteAttach.channelId || normalizeRemoteAttachChannel(elements.remoteChannelInput?.value) || "-";
+  const connected = state.remoteAttach.connected === true;
+  const status = safeText(state.remoteAttach.status) || (connected ? "connected" : "disconnected");
+
+  if (elements.remoteConnectButton) {
+    elements.remoteConnectButton.disabled = connected || status === "connecting";
+  }
+  if (elements.remoteDisconnectButton) {
+    elements.remoteDisconnectButton.disabled = !connected && status !== "connecting";
+  }
+  if (elements.remoteChannelInput) {
+    elements.remoteChannelInput.disabled = connected || status === "connecting";
+  }
+
+  const base = "GET /api/attach/stream · POST /api/attach/envelope";
+  if (status === "connecting") {
+    elements.remoteAttachStatus.textContent = `连接中（channel=${channelId}） · ${base}`;
+    return;
+  }
+  if (connected) {
+    elements.remoteAttachStatus.textContent = `已连接（channel=${channelId}） · ${base}`;
+    return;
+  }
+  if (status === "error") {
+    const errorText = safeText(state.remoteAttach.lastError) || "unknown";
+    elements.remoteAttachStatus.textContent = `连接异常（channel=${channelId}） · ${errorText} · ${base}`;
+    return;
+  }
+
+  elements.remoteAttachStatus.textContent = `未连接 · ${base}`;
+}
+
+function disconnectRemoteAttach() {
+  const es = state.remoteAttach.eventSource;
+  state.remoteAttach.eventSource = null;
+  state.remoteAttach.connected = false;
+  state.remoteAttach.connectedAtEpochMs = null;
+  setRemoteAttachStatus("disconnected");
+  try {
+    if (es && typeof es.close === "function") {
+      es.close();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function connectRemoteAttach(channelId) {
+  const normalized = normalizeRemoteAttachChannel(channelId) || normalizeRemoteAttachChannel(elements.remoteChannelInput?.value);
+  if (!normalized) {
+    alert("Remote Attach channel 不能为空。");
+    return;
+  }
+
+  disconnectRemoteAttach();
+  state.remoteAttach.channelId = normalized;
+  persistRemoteAttachChannel(normalized);
+  setRemoteAttachStatus("connecting");
+
+  const url = `/api/attach/stream?channelId=${encodeURIComponent(normalized)}`;
+  const es = new EventSource(url);
+  state.remoteAttach.eventSource = es;
+  void loadRemoteAttachHistory(normalized);
+
+  es.onopen = () => {
+    state.remoteAttach.connected = true;
+    state.remoteAttach.connectedAtEpochMs = Date.now();
+    setRemoteAttachStatus("connected");
+  };
+
+  es.onerror = () => {
+    state.remoteAttach.connected = false;
+    setRemoteAttachStatus("error", { error: "sse_error" });
+  };
+
+  es.addEventListener("envelope", (event) => {
+    const payload = safeJsonParse(event?.data, null);
+    logRemoteAttachEvent(payload, { origin: "remote-attach:sse" });
+  });
+}
+
+function inferDirectionFromEnvelope(envelope) {
+  if (!envelope || typeof envelope !== "object") {
+    return null;
+  }
+  if (envelope.source === "function-kit-ui" && envelope.target === "host-adapter") {
+    return "ui->host";
+  }
+  if (envelope.source === "host-adapter" && envelope.target === "function-kit-ui") {
+    return "host->ui";
+  }
+  return null;
+}
+
+async function loadRemoteAttachHistory(channelId) {
+  const normalized = normalizeRemoteAttachChannel(channelId);
+  if (!normalized) {
+    return;
+  }
+
+  try {
+    const url = `/api/attach/history?channelId=${encodeURIComponent(normalized)}&limit=200`;
+    const resp = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      return;
+    }
+    const payload = await resp.json();
+    const events = Array.isArray(payload?.events) ? payload.events : [];
+    events.forEach((event) => logRemoteAttachEvent(event, { origin: "remote-attach:history" }));
+  } catch {
+    // ignore
+  }
+}
+
+function logRemoteAttachEvent(event, { origin = "remote-attach" } = {}) {
+  const envelope = event?.envelope ?? null;
+  const direction = safeText(event?.direction) || inferDirectionFromEnvelope(envelope);
+  if (!direction || !isPlainObject(envelope)) {
+    return;
+  }
+
+  const eventId = safeText(event?.eventId);
+  if (eventId) {
+    if (state.remoteAttach.seenEventIds.has(eventId)) {
+      return;
+    }
+    state.remoteAttach.seenEventIds.add(eventId);
+  }
+
+  const at = Number.isFinite(event?.receivedAtEpochMs) ? event.receivedAtEpochMs : Date.now();
+  logEnvelope(direction, envelope, {
+    at,
+    origin,
+    channelId: safeText(event?.channelId) || state.remoteAttach.channelId || null,
+    eventId: eventId || null,
+    seq: Number.isFinite(event?.seq) ? event.seq : null
+  });
+}
+
+function initRemoteAttachControls() {
+  if (!elements.remoteChannelInput || !elements.remoteConnectButton || !elements.remoteDisconnectButton) {
+    return;
+  }
+
+  const stored = getRemoteAttachChannelPreference();
+  if (stored) {
+    elements.remoteChannelInput.value = stored;
+    state.remoteAttach.channelId = stored;
+  }
+
+  updateRemoteAttachUi();
+
+  elements.remoteConnectButton.addEventListener("click", () => connectRemoteAttach(elements.remoteChannelInput.value));
+  elements.remoteDisconnectButton.addEventListener("click", () => disconnectRemoteAttach());
 }
 
 function defaultContext() {
@@ -336,6 +750,16 @@ const state = {
   kitId: null,
   surface: null,
   sessionId: null,
+  remoteAttach: {
+    status: "disconnected",
+    channelId: null,
+    connected: false,
+    source: "sse",
+    eventSource: null,
+    lastError: null,
+    connectedAtEpochMs: null,
+    seenEventIds: new Set()
+  },
   requestedPermissions: [],
   grantedPermissions: new Set(),
   context: defaultContext(),
@@ -788,13 +1212,30 @@ function updateLogSelectionUi() {
   });
 }
 
-function logEnvelope(direction, envelope) {
+function logEnvelope(
+  direction,
+  envelope,
+  { at = Date.now(), origin = null, channelId = null, eventId = null, seq = null } = {}
+) {
   const record = {
     id: nextId("log"),
-    at: Date.now(),
+    at: Number.isFinite(at) ? at : Date.now(),
     direction,
     envelope
   };
+
+  if (origin) {
+    record.origin = origin;
+  }
+  if (channelId) {
+    record.channelId = channelId;
+  }
+  if (eventId) {
+    record.eventId = eventId;
+  }
+  if (Number.isFinite(seq)) {
+    record.seq = seq;
+  }
   state.log.push(record);
   renderLogList();
   updateLogSelectionUi();
@@ -804,6 +1245,7 @@ function logEnvelope(direction, envelope) {
 function clearLog() {
   state.log = [];
   state.selectedLogId = null;
+  state.remoteAttach?.seenEventIds?.clear?.();
   renderLogList({ preserveSelection: false });
 }
 
@@ -869,11 +1311,19 @@ function normalizeImportedLog(log) {
       const direction = item.direction === "ui->host" || item.direction === "host->ui" ? item.direction : "ui->host";
       const at = Number.isFinite(item.at) ? item.at : Date.now();
       const envelope = isPlainObject(item.envelope) ? item.envelope : item.envelope;
+      const origin = safeText(item.origin) || null;
+      const channelId = safeText(item.channelId) || null;
+      const eventId = safeText(item.eventId) || null;
+      const seq = Number.isFinite(item.seq) ? item.seq : null;
       return {
         id: typeof item.id === "string" && item.id ? item.id : nextId("log"),
         at,
         direction,
-        envelope
+        envelope,
+        origin,
+        channelId,
+        eventId,
+        seq
       };
     })
     .filter(Boolean);
@@ -2811,6 +3261,12 @@ function openKit(kitId) {
   state.surface = null;
   state.sessionId = null;
 
+  if (elements.remoteChannelInput && !safeText(elements.remoteChannelInput.value) && state.remoteAttach.connected !== true) {
+    elements.remoteChannelInput.value = state.channelId;
+    state.remoteAttach.channelId = state.channelId;
+    updateRemoteAttachUi();
+  }
+
   const observer = state.observe?.bestEffort;
   if (observer) {
     observer.enabled = false;
@@ -2898,6 +3354,9 @@ function openKit(kitId) {
 async function bootstrap() {
   initThemeControls();
   initRunnerPresetControls();
+  initRunnerScaleControls();
+  initKeyboardMockControls();
+  initRemoteAttachControls();
 
   setStatus();
   setActivePanel(state.activePanel);

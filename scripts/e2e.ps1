@@ -170,7 +170,9 @@ try {
     $stdoutPath = Join-Path $logDir "agent-browser.$runId.out.log"
     $stderrPath = Join-Path $logDir "agent-browser.$runId.err.log"
 
-    $tokens = @("npx", "--yes", "agent-browser", "--session", $sessionName) + $CommandArgs + @("--json")
+    $agentBrowserVersion = if ($env:KITSTUDIO_AGENT_BROWSER_VERSION) { $env:KITSTUDIO_AGENT_BROWSER_VERSION } else { "0.23.0" }
+    $agentBrowserPackage = "agent-browser@$agentBrowserVersion"
+    $tokens = @("npx", "--yes", $agentBrowserPackage, "--session", $sessionName) + $CommandArgs + @("--json")
     $cmd = ($tokens | ForEach-Object { Quote-CmdArg -Value $_ }) -join " "
     $cmdLine = "$cmd 1> `"$stdoutPath`" 2> `"$stderrPath`""
 

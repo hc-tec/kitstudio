@@ -111,6 +111,38 @@
         </article>
 
         <article class="card">
+          <h2>Remote Attach</h2>
+          <div class="row row--tight">
+            <label class="inline filter">
+              <span class="muted">channel</span>
+              <input
+                id="remoteChannelInput"
+                class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                type="text"
+                placeholder="remote-channel"
+                aria-label="Remote attach channel"
+              />
+            </label>
+            <button
+              id="remoteConnectButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+            >
+              连接
+            </button>
+            <button
+              id="remoteDisconnectButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              disabled
+            >
+              断开
+            </button>
+          </div>
+          <div id="remoteAttachStatus" class="hint mono">未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
+        </article>
+
+        <article class="card">
           <h2>Permissions</h2>
           <div class="row">
             <button
@@ -210,9 +242,38 @@
                 aria-label="Runner viewport preset"
               >
                 <option value="ime-panel">IME 面板（360×320）</option>
+                <option value="ime-panel-compact">IME 面板紧凑（360×280）</option>
                 <option value="ime-panel-wide">IME 面板宽（412×320）</option>
                 <option value="ime-inline">IME Inline（360×200）</option>
                 <option value="desktop">桌面自适应</option>
+              </select>
+            </label>
+            <label class="inline">
+              <span class="muted whitespace-nowrap">缩放</span>
+              <select
+                id="runnerScaleSelect"
+                class="h-9 w-auto rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Runner preview scale"
+              >
+                <option value="0.7">70%</option>
+                <option value="0.8">80%</option>
+                <option value="0.9">90%</option>
+                <option value="1">100%</option>
+                <option value="1.1">110%</option>
+                <option value="1.2">120%</option>
+              </select>
+            </label>
+            <label class="inline">
+              <span class="muted whitespace-nowrap">键盘</span>
+              <select
+                id="keyboardMockSelect"
+                class="h-9 w-auto rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Keyboard mock"
+              >
+                <option value="off">关闭</option>
+                <option value="160">160</option>
+                <option value="220">220</option>
+                <option value="280">280</option>
               </select>
             </label>
           </div>
@@ -245,6 +306,7 @@
                   <div id="runnerViewport" class="runner-viewport">
                     <iframe id="kitFrame" title="kit" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
                   </div>
+                  <div id="keyboardMock" class="keyboard-mock" aria-hidden="true" hidden></div>
                 </div>
               </div>
             </div>

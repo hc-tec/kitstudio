@@ -10,9 +10,13 @@ const FILESTORE_DIR = path.join(DATA_ROOT, "filestore");
 const FILESTORE_INDEX_PATH = path.join(FILESTORE_DIR, "index.json");
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
+const ATTACH_EVENT_LIMIT = 600;
 
 let fileIndex = {};
 let lastE2EEcho = null;
+let attachEventSeq = 0;
+const attachEventsByChannel = new Map();
+const attachClients = new Set();
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -236,6 +240,77 @@ async function readJsonBody(req, { maxBytes = 1024 * 1024 } = {}) {
 
 function nextId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function inferEnvelopeDirection(envelope) {
+  if (!envelope || typeof envelope !== "object") {
+    return null;
+  }
+  if (envelope.source === "function-kit-ui" && envelope.target === "host-adapter") {
+    return "ui->host";
+  }
+  if (envelope.source === "host-adapter" && envelope.target === "function-kit-ui") {
+    return "host->ui";
+  }
+  return null;
+}
+
+function normalizeAttachChannelId(value) {
+  const text = safeText(value);
+  if (!text) {
+    return null;
+  }
+  return text.length > 160 ? text.slice(0, 160) : text;
+}
+
+function getAttachChannel(channelId) {
+  const key = normalizeAttachChannelId(channelId);
+  if (!key) {
+    return null;
+  }
+  if (!attachEventsByChannel.has(key)) {
+    attachEventsByChannel.set(key, { channelId: key, events: [] });
+  }
+  return attachEventsByChannel.get(key);
+}
+
+function recordAttachEvent(channelId, event) {
+  const channel = getAttachChannel(channelId);
+  if (!channel) {
+    return;
+  }
+  channel.events.push(event);
+  if (channel.events.length > ATTACH_EVENT_LIMIT) {
+    channel.events.splice(0, channel.events.length - ATTACH_EVENT_LIMIT);
+  }
+}
+
+function writeSse(res, eventName, data) {
+  const payload = typeof data === "string" ? data : JSON.stringify(data);
+  res.write(`event: ${eventName}\n`);
+  payload
+    .split(/\r?\n/)
+    .forEach((line) => res.write(`data: ${line}\n`));
+  res.write("\n");
+}
+
+function broadcastAttachEvent(event) {
+  const dead = [];
+  attachClients.forEach((client) => {
+    if (!client || !client.res) {
+      dead.push(client);
+      return;
+    }
+    if (client.channelId && client.channelId !== event.channelId) {
+      return;
+    }
+    try {
+      writeSse(client.res, "envelope", event);
+    } catch {
+      dead.push(client);
+    }
+  });
+  dead.forEach((client) => attachClients.delete(client));
 }
 
 function filestorePathForId(fileId) {
@@ -601,6 +676,114 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/health") {
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (pathname === "/api/attach/history" && req.method === "GET") {
+    const channelId = normalizeAttachChannelId(url.searchParams.get("channelId"));
+    const limitRaw = Number.parseInt(url.searchParams.get("limit") || "120", 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(600, Math.max(1, limitRaw)) : 120;
+    const channel = getAttachChannel(channelId);
+    const events = channel?.events ? channel.events.slice(-limit) : [];
+    return sendJson(res, 200, { ok: true, channelId: channelId || null, events });
+  }
+
+  if (pathname === "/api/attach/stream" && req.method === "GET") {
+    const channelId = normalizeAttachChannelId(url.searchParams.get("channelId")) || null;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no"
+    });
+
+    res.write(`: kitstudio attach stream connected (${new Date().toISOString()})\n\n`);
+
+    const client = { res, channelId };
+    attachClients.add(client);
+
+    const pingHandle = setInterval(() => {
+      try {
+        res.write(`: ping ${Date.now()}\n\n`);
+      } catch {
+        attachClients.delete(client);
+        clearInterval(pingHandle);
+      }
+    }, 25000);
+
+    req.on("close", () => {
+      attachClients.delete(client);
+      clearInterval(pingHandle);
+    });
+
+    return;
+  }
+
+  if (pathname === "/api/attach/envelope" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, { maxBytes: 2 * 1024 * 1024 });
+      const channelId = normalizeAttachChannelId(body.channelId) || normalizeAttachChannelId(url.searchParams.get("channelId"));
+      if (!channelId) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: {
+            code: "attach_invalid_channel",
+            message: "attach.envelope requires a non-empty channelId.",
+            retryable: false
+          }
+        });
+      }
+
+      const envelope = body.envelope;
+      if (!isPlainObject(envelope)) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: {
+            code: "attach_invalid_envelope",
+            message: "attach.envelope requires a JSON object envelope.",
+            retryable: false
+          }
+        });
+      }
+
+      const directionRaw = safeText(body.direction) || inferEnvelopeDirection(envelope);
+      const direction = directionRaw === "ui->host" || directionRaw === "host->ui" ? directionRaw : null;
+      if (!direction) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: {
+            code: "attach_invalid_direction",
+            message: "attach.envelope requires direction=ui->host|host->ui (or inferable source/target).",
+            retryable: false,
+            details: { direction: body.direction ?? null, source: envelope.source ?? null, target: envelope.target ?? null }
+          }
+        });
+      }
+
+      attachEventSeq += 1;
+      const event = {
+        eventId: nextId("attach"),
+        seq: attachEventSeq,
+        receivedAt: new Date().toISOString(),
+        receivedAtEpochMs: Date.now(),
+        channelId,
+        direction,
+        envelope
+      };
+
+      recordAttachEvent(channelId, event);
+      broadcastAttachEvent(event);
+
+      return sendJson(res, 200, { ok: true, eventId: event.eventId });
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "attach_invalid_request",
+          message: String(error?.message || error || "invalid request"),
+          retryable: false
+        }
+      });
+    }
   }
 
   if (pathname === "/api/e2e/echo/last") {

@@ -42,6 +42,7 @@
 - [x] E2E 扩展：覆盖 `bridge-debugger` 的 `binding.invoke` 与 `ime-hooks` 的 observe/intercept，并产出多张截图（含 `--annotate`）
 - [x] Runner 视角预设：IME 面板/Inline + 桌面自适应（用于“输入法功能件”尺度验收）
 - [x] Runner 设备预览：中间增加“假手机屏幕”，并把 IME 面板 viewport 锚定到屏幕底部（更贴近真实宿主）
+- [x] Runner 预览控制：缩放（持久化）+ 键盘 mock（可选高度，持久化），用于更真实的 IME 比例验收
 - [x] Host Simulator 同步 Runtime SDK：
   - [x] `context.request` → `context.sync` 附带 `request.reason/trigger`（兼容 ime-hooks 的 meta 展示）
   - [x] `input.observe.best_effort.*`：启用后对 Target Input 变更做节流 `context.sync` 推送（best-effort）
@@ -52,6 +53,8 @@
 
 - [ ] Runner 升级为 Electron（更接近“微信开发者工具”形态）
 - [ ] Remote Attach：
+  - [x] HTTP/SSE 骨架：`/api/attach/envelope` + `/api/attach/stream` + DevTools UI 订阅（用于抓包/验收）
+  - [x] Attach 体验增强：连接后自动拉取 history + eventId 去重 + 保留 receivedAt 时间戳
   - [ ] Android/Windows 宿主可把 envelopes 推到 KitStudio（WebSocket/HTTP）
   - [ ] KitStudio 可作为“桥接抓包中心”
 - [ ] 安全模型补齐：

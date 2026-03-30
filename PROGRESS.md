@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-30T22:06:26+08:00  
+> 更新时间：2026-03-31T02:46:43+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -87,3 +87,23 @@
     - `bridge-debugger`：binding.invoke
     - `ime-hooks`：observe + intercept（含 intent→result→落地）
   - 截图目录：`e2e/screenshots/`（已忽略，用于人工验收）。
+
+- Remote Attach（Phase 2 骨架）：
+  - server：新增
+    - `POST /api/attach/envelope`（外部推 envelopes）
+    - `GET /api/attach/stream?channelId=...`（SSE 实时订阅）
+    - `GET /api/attach/history?channelId=...`（历史回看）
+  - UI：左侧新增 `Remote Attach` 卡片，用于订阅与实时进入 Bridge Inspector（只做抓包/验收，宿主侧接线待做）：`web/index.html`、`web/app.js`、`src/server.mjs`
+
+- Runner（IME 拟真与尺度）：
+  - Runner header 新增「缩放」「键盘」控制并持久化；默认缩放 90% 便于“输入法功能件”比例验收：`web/index.html`、`web/app.js`、`web/styles.src.css`
+  - 键盘 mock 为装饰层：`aria-hidden` + `pointer-events:none`，不影响 iframe 可操作性。
+  - 关键准则（ui-ux-pro-max）：Layout & Responsive（缩放/viewport）、Accessibility（labels + reduced-motion）。
+  - 证据（截图，已忽略）：`e2e/screenshots/kitstudio-e2e-99-annotated.png`
+
+- Remote Attach（体验增强）：
+  - 连接后自动拉取 history（limit=200）+ eventId 去重；日志使用 `receivedAtEpochMs` 作为时间戳并保留 `origin/channelId/seq` 元信息：`web/app.js`
+  - server 侧对 channelId 做长度归一化（≤160）避免滥用：`src/server.mjs`
+
+- E2E 稳定性：
+  - 固定使用 `agent-browser@0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 请求不存在版本导致 `ETARGET`：`scripts/e2e.ps1`
