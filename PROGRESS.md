@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T04:59:32+08:00  
+> 更新时间：2026-03-31T05:22:16+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -116,6 +116,22 @@
   - 本地镜像：kit 的 `ui->host/host->ui` 会写入 channel（origin=kitstudio:devtools，避免自回环）
   - 桥接注入：remote 的 `host->ui` 可注入到当前 kit（仅当 envelope.kitId 与当前 kit 匹配）
   - 证据（截图，已忽略）：`e2e/screenshots/kitstudio-e2e-03b-remote-attach.png`
+
+- Remote Attach（Channels 工具化 + 安全）：
+  - Channels API：`GET /api/attach/channels`（列表）+ `DELETE /api/attach/channel?channelId=...`（清空）
+  - UI 高级区：复制 SSE URL / 复制 POST 示例 / 清空与导出当前 channel / 刷新 channels 列表：`web/index.html`、`web/app.js`
+  - 导出格式：`kind=kitstudio.attach.channel`（含 `events[]`）
+  - allowlist：`kitstudio.config.json` 可选 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）：`src/server.mjs`
+  - 版本标识：`/api/health` 输出 `version/gitCommit`，并在 UI 顶部展示短 commit：`src/server.mjs`、`web/index.html`、`web/app.js`
+  - “项目化”小步：默认记忆最近打开的 kit（localStorage：`kitstudio.lastKitId`）
+  - UI 质量修正（按 `ui-ux-pro-max`）：
+    - Layout & Responsive：Remote Attach 控件改为“channel 输入”与“连接/模式”分组，避免在左侧窄栏里换行错位
+    - 信息层级：把少用动作收敛到 `<details>` 的高级区，降低首屏噪音
+    - Accessibility：`summary` 提供 focus ring，按钮保持可键盘操作
+  - 手工可视化截图（agent-browser，已忽略）：
+    - `e2e/screenshots/manual-02-home-after-remote-attach-layout.png`
+    - `e2e/screenshots/manual-03-remote-attach-advanced.png`
+    - `e2e/screenshots/manual-05-remote-attach-advanced-export.png`
 
 - Electron Runner（Phase 2）：
   - 新增 `npm run electron`：Electron 打开 KitStudio（自动拉起 server）

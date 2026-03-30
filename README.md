@@ -56,6 +56,12 @@ npm run electron
   - `桥接（kit↔remote）`：在镜像基础上，把 remote 的 `host->ui` 注入到当前 kit
   - `Remote Host`：绕过本地 Host Simulator（除 `bridge.ready` 外不再响应），由远端宿主负责回包
 - 外部宿主可推送 envelopes：`POST /api/attach/envelope`（body: `{ channelId, direction, envelope }`）
+- Channels 工具：
+  - 列表：`GET /api/attach/channels`
+  - 清空：`DELETE /api/attach/channel?channelId=<channel>`
+  - UI 侧「高级 / Channels」支持：复制 SSE URL / 复制 POST 示例 / 导出当前 channel history（JSON）
+- allowlist（可选）：在 `kitstudio.config.json` 配置 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）。
+- 版本标识：`GET /api/health` 会输出 `version/gitCommit`，并在 UI 顶部显示短 commit（用于排查“旧 server 常驻”）。
 
 ## 端到端测试（agent-browser / vercel-labs）
 

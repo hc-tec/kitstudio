@@ -23,6 +23,7 @@
       <div class="brand">
         <strong>KitStudio</strong>
         <span class="muted">Function Kit / IME DevTools</span>
+        <span id="serverVersion" class="muted mono">-</span>
       </div>
       <div class="toolbar">
         <label class="inline">
@@ -112,17 +113,19 @@
 
         <article class="card">
           <h2>Remote Attach</h2>
-          <div class="row row--tight">
-            <label class="inline filter">
-              <span class="muted">channel</span>
-              <input
-                id="remoteChannelInput"
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                type="text"
-                placeholder="remote-channel"
-                aria-label="Remote attach channel"
-              />
-            </label>
+
+          <label class="block">
+            <div class="muted">channel</div>
+            <input
+              id="remoteChannelInput"
+              class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              type="text"
+              placeholder="remote-channel"
+              aria-label="Remote attach channel"
+            />
+          </label>
+
+          <div class="row row--tight flex-nowrap">
             <button
               id="remoteConnectButton"
               type="button"
@@ -138,14 +141,12 @@
             >
               断开
             </button>
-          </div>
-          <div id="remoteAttachStatus" class="hint mono">未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
-          <div class="row row--tight">
+            <div class="flex-1"></div>
             <label class="inline">
               <span class="muted whitespace-nowrap">mode</span>
               <select
                 id="remoteModeSelect"
-                class="h-8 w-auto rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                class="h-9 w-auto rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label="Remote attach mode"
               >
                 <option value="observe">抓包（只看）</option>
@@ -155,7 +156,61 @@
               </select>
             </label>
           </div>
+
+          <div id="remoteAttachStatus" class="hint mono">未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
           <div id="remoteAttachModeHint" class="hint">提示：抓包只进入 Inspector；桥接会把 remote 的 host→ui 注入到当前 kit。</div>
+
+          <details id="remoteAttachAdvanced" class="mt-2">
+            <summary
+              class="cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-md px-1 py-1"
+            >
+              高级 / Channels
+            </summary>
+            <div class="mt-2 grid gap-2">
+              <div class="row row--tight flex-wrap">
+                <button
+                  id="remoteCopySseUrlButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  复制 SSE URL
+                </button>
+                <button
+                  id="remoteCopyPostExampleButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  复制 POST 示例
+                </button>
+                <button
+                  id="remoteClearChannelButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  清空 Channel
+                </button>
+                <button
+                  id="remoteExportChannelButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  导出 Channel
+                </button>
+                <button
+                  id="remoteRefreshChannelsButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  刷新列表
+                </button>
+              </div>
+              <div class="hint mono">GET /api/attach/channels · DELETE /api/attach/channel?channelId=...</div>
+              <div
+                id="remoteChannelsList"
+                class="rounded-md border border-input bg-background/40 p-2 text-xs font-mono max-h-[140px] overflow-auto"
+              ></div>
+            </div>
+          </details>
         </article>
 
         <article class="card">

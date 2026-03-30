@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T04:58:46+08:00
+> 更新时间：2026-03-31T05:22:16+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -59,13 +59,15 @@
   - [x] Attach 模式：抓包（observe）/ 镜像（tap）/ 桥接（bridge）/ Remote Host（绕过本地 Host Simulator）
   - [x] 桥接注入：remote 的 `host->ui` envelopes 可注入到当前 kit（同 kitId 才注入）
   - [x] 镜像输出：本地 kit 的 `ui->host/host->ui` 会写入 channel（origin=kitstudio:devtools，避免自回环）
+  - [x] Channels 管理与导出：`GET /api/attach/channels`、`DELETE /api/attach/channel`、UI 高级区（复制 URL/导出 channel）
   - [ ] Android/Windows 宿主可把 envelopes 推到 KitStudio（WebSocket/HTTP）
   - [ ] KitStudio 可作为“桥接抓包中心”
 - [ ] 安全模型补齐：
   - [x] Electron 安全护栏：阻止远程导航/弹窗/权限请求；限制 http(s) 仅允许 devtools origin
   - [x] Web 端基础护栏：仅接受来自 kit iframe 的同源 postMessage（origin+source 校验）
   - [ ] 禁止远程下载（进一步细分：允许导出会话，禁止 kit 下载）
-  - [ ] 可配置 allowlist（origin、能力、kitId）
+  - [x] Remote Attach allowlist（origin/clientId/kitId）：`kitstudio.config.json` 的 `attach.allow*`
+  - [ ] Capability allowlist（origin/capabilities）：按能力粒度限制 kit 的外部访问/下载/网络等（待做）
 
 ## Phase 3（真机闭环：宿主接线 + 项目化 + 可发布）
 
@@ -75,12 +77,18 @@
   - [ ] channel 生成与绑定策略：同设备/同 app/同 kit 的 session 如何映射到 channelId
   - [ ] 断线重连 + 去重（eventId/seq）+ backfill（history）策略
 - [ ] KitStudio “项目化”：保存最近打开的 kit / 会话 / 设备 / attach 配置（workspace profile）
-- [ ] 录制/回放（真实宿主）：可把 Remote Attach 收到的 envelopes 直接导出为 fixture，并一键进入回放模式
+- [ ] KitStudio “项目化”（workspace profile）：
+  - [x] 最近打开 kit 记忆：localStorage `kitstudio.lastKitId`
+  - [x] 最近 attach channel/mode 记忆：localStorage `kitstudio.remoteAttach.*`
+  - [ ] workspace profile（文件化）：保存 kit / 会话 / 设备 / attach 配置
+- [ ] 录制/回放（真实宿主）：
+  - [x] 导出 Remote Attach channel history（JSON）
+  - [ ] 导入 channel history → 一键进入回放模式（映射到 fixture queue）
 - [ ] 发布与分发：
   - [ ] Electron 打包（可选）：生成可分发安装包（含 auto-update 预留）
-  - [ ] 版本标识：`/api/health` 输出版本号/commit（用于排查“旧 server 常驻”问题）
+  - [x] 版本标识：`/api/health` 输出版本号/commit（并在 UI 顶部显示）
 - [ ] 安全与隔离：
-  - [ ] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入
+  - [x] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入（`kitstudio.config.json`）
   - [ ] 输入法宿主接线需鉴权（token/一次性 code/本机回环限制）
   - [ ] 最小权限：Remote Host 模式默认禁用，需显式开启并提示风险
 

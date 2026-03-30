@@ -11,12 +11,15 @@ const FILESTORE_INDEX_PATH = path.join(FILESTORE_DIR, "index.json");
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const ATTACH_EVENT_LIMIT = 600;
+const SERVER_STARTED_AT_EPOCH_MS = Date.now();
+const SERVER_STARTED_AT_ISO = new Date(SERVER_STARTED_AT_EPOCH_MS).toISOString();
 
 let fileIndex = {};
 let lastE2EEcho = null;
 let attachEventSeq = 0;
 const attachEventsByChannel = new Map();
 const attachClients = new Set();
+let serverMeta = { name: "kit-studio", version: null, gitCommit: null };
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -69,14 +72,61 @@ async function loadConfig() {
       process.env.KITSTUDIO_RUNTIME_SDK_ROOT || mounts.runtimeSdkRoot || "../../../function-kit-runtime-sdk"
     ) ?? null;
 
+  const attach = config.attach && typeof config.attach === "object" ? config.attach : {};
+  const allowOrigins = Array.isArray(attach.allowOrigins) ? attach.allowOrigins.map((v) => safeText(v)).filter(Boolean) : null;
+  const allowClientIds = Array.isArray(attach.allowClientIds) ? attach.allowClientIds.map((v) => safeText(v)).filter(Boolean) : null;
+  const allowKitIds = Array.isArray(attach.allowKitIds) ? attach.allowKitIds.map((v) => safeText(v)).filter(Boolean) : null;
+
   return {
     host,
     port: Number.isFinite(port) ? port : 39001,
     mounts: {
       functionKitsRoot,
       runtimeSdkRoot
+    },
+    attach: {
+      allowOrigins: allowOrigins && allowOrigins.length ? allowOrigins : null,
+      allowClientIds: allowClientIds && allowClientIds.length ? allowClientIds : null,
+      allowKitIds: allowKitIds && allowKitIds.length ? allowKitIds : null
     }
   };
+}
+
+async function loadServerMeta() {
+  let meta = { name: "kit-studio", version: null, gitCommit: null };
+
+  try {
+    const pkgRaw = await readFile(path.join(REPO_ROOT, "package.json"), "utf8");
+    const pkg = safeJsonParse(pkgRaw, {}) || {};
+    meta = {
+      ...meta,
+      name: safeText(pkg.name) || meta.name,
+      version: safeText(pkg.version) || null
+    };
+  } catch {
+    // ignore
+  }
+
+  try {
+    const headRaw = await readFile(path.join(REPO_ROOT, ".git", "HEAD"), "utf8");
+    const head = safeText(headRaw);
+    if (head.startsWith("ref:")) {
+      const refPath = head.slice(4).trim();
+      if (refPath) {
+        const refRaw = await readFile(path.join(REPO_ROOT, ".git", refPath), "utf8");
+        const sha = safeText(refRaw);
+        if (sha) {
+          meta.gitCommit = sha;
+        }
+      }
+    } else if (head) {
+      meta.gitCommit = head;
+    }
+  } catch {
+    // ignore
+  }
+
+  return meta;
 }
 
 function guessContentType(filePath) {
@@ -261,6 +311,33 @@ function normalizeAttachChannelId(value) {
     return null;
   }
   return text.length > 160 ? text.slice(0, 160) : text;
+}
+
+function isAttachAllowed({ config, origin, clientId, envelope }) {
+  const allowOrigins = config?.attach?.allowOrigins;
+  const allowClientIds = config?.attach?.allowClientIds;
+  const allowKitIds = config?.attach?.allowKitIds;
+
+  if (Array.isArray(allowOrigins) && allowOrigins.length > 0) {
+    if (!origin || !allowOrigins.includes(origin)) {
+      return false;
+    }
+  }
+
+  if (Array.isArray(allowClientIds) && allowClientIds.length > 0) {
+    if (!clientId || !allowClientIds.includes(clientId)) {
+      return false;
+    }
+  }
+
+  if (Array.isArray(allowKitIds) && allowKitIds.length > 0) {
+    const kitId = safeText(envelope?.kitId);
+    if (!kitId || !allowKitIds.includes(kitId)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function getAttachChannel(channelId) {
@@ -668,6 +745,7 @@ function resolveMountedPath(mountRoot, requestPath) {
 }
 
 const config = await loadConfig();
+serverMeta = await loadServerMeta();
 await loadFilestoreIndex();
 
 const server = http.createServer(async (req, res) => {
@@ -675,7 +753,23 @@ const server = http.createServer(async (req, res) => {
   const pathname = normalizePathname(url.pathname);
 
   if (pathname === "/api/health") {
-    return sendJson(res, 200, { ok: true });
+    return sendJson(res, 200, {
+      ok: true,
+      now: new Date().toISOString(),
+      startedAt: SERVER_STARTED_AT_ISO,
+      startedAtEpochMs: SERVER_STARTED_AT_EPOCH_MS,
+      server: {
+        name: serverMeta.name,
+        version: serverMeta.version,
+        gitCommit: serverMeta.gitCommit
+      },
+      attach: {
+        channels: attachEventsByChannel.size,
+        clients: attachClients.size,
+        seq: attachEventSeq,
+        eventLimit: ATTACH_EVENT_LIMIT
+      }
+    });
   }
 
   if (pathname === "/api/attach/history" && req.method === "GET") {
@@ -685,6 +779,49 @@ const server = http.createServer(async (req, res) => {
     const channel = getAttachChannel(channelId);
     const events = channel?.events ? channel.events.slice(-limit) : [];
     return sendJson(res, 200, { ok: true, channelId: channelId || null, events });
+  }
+
+  if (pathname === "/api/attach/channels" && req.method === "GET") {
+    const limitRaw = Number.parseInt(url.searchParams.get("limit") || "50", 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(1, limitRaw)) : 50;
+
+    const channels = [];
+    for (const channel of attachEventsByChannel.values()) {
+      if (!channel || !channel.channelId || !Array.isArray(channel.events)) {
+        continue;
+      }
+      const last = channel.events.length ? channel.events[channel.events.length - 1] : null;
+      channels.push({
+        channelId: channel.channelId,
+        eventCount: channel.events.length,
+        lastReceivedAtEpochMs: Number.isFinite(last?.receivedAtEpochMs) ? last.receivedAtEpochMs : null,
+        lastReceivedAt: safeText(last?.receivedAt) || null
+      });
+    }
+
+    channels.sort((a, b) => (b.lastReceivedAtEpochMs || 0) - (a.lastReceivedAtEpochMs || 0));
+
+    return sendJson(res, 200, { ok: true, channels: channels.slice(0, limit) });
+  }
+
+  if (pathname === "/api/attach/channel" && req.method === "DELETE") {
+    const channelId = normalizeAttachChannelId(url.searchParams.get("channelId"));
+    if (!channelId) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "attach_invalid_channel",
+          message: "attach.channel requires channelId.",
+          retryable: false
+        }
+      });
+    }
+
+    const channel = getAttachChannel(channelId);
+    if (channel) {
+      channel.events = [];
+    }
+    return sendJson(res, 200, { ok: true, channelId });
   }
 
   if (pathname === "/api/attach/stream" && req.method === "GET") {
@@ -761,6 +898,17 @@ const server = http.createServer(async (req, res) => {
 
       const origin = safeText(body.origin) || null;
       const clientId = safeText(body.clientId) || null;
+
+      if (!isAttachAllowed({ config, origin, clientId, envelope })) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: {
+            code: "attach_forbidden",
+            message: "attach.envelope is not allowed by server allowlist.",
+            retryable: false
+          }
+        });
+      }
 
       attachEventSeq += 1;
       const event = {
@@ -992,6 +1140,9 @@ server.listen(config.port, config.host, () => {
         : `http://${config.host}:${config.port}/`;
 
   console.log(`[kit-studio] listening: ${display}`);
+  if (serverMeta.version || serverMeta.gitCommit) {
+    console.log(`[kit-studio] version  : ${serverMeta.version || "-"} (${(serverMeta.gitCommit || "-").slice(0, 12)})`);
+  }
   console.log(`[kit-studio] function-kits: ${config.mounts.functionKitsRoot || "(not configured)"}`);
   console.log(`[kit-studio] runtime-sdk : ${config.mounts.runtimeSdkRoot || "(not configured)"}`);
 });

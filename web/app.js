@@ -6,6 +6,7 @@ const elements = {
   exportSessionButton: document.getElementById("exportSessionButton"),
   importSessionButton: document.getElementById("importSessionButton"),
   importSessionFile: document.getElementById("importSessionFile"),
+  serverVersion: document.getElementById("serverVersion"),
   themeSelect: document.getElementById("themeSelect"),
   runnerPresetSelect: document.getElementById("runnerPresetSelect"),
   runnerScaleSelect: document.getElementById("runnerScaleSelect"),
@@ -26,6 +27,13 @@ const elements = {
   remoteAttachStatus: document.getElementById("remoteAttachStatus"),
   remoteModeSelect: document.getElementById("remoteModeSelect"),
   remoteAttachModeHint: document.getElementById("remoteAttachModeHint"),
+  remoteAttachAdvanced: document.getElementById("remoteAttachAdvanced"),
+  remoteCopySseUrlButton: document.getElementById("remoteCopySseUrlButton"),
+  remoteCopyPostExampleButton: document.getElementById("remoteCopyPostExampleButton"),
+  remoteClearChannelButton: document.getElementById("remoteClearChannelButton"),
+  remoteExportChannelButton: document.getElementById("remoteExportChannelButton"),
+  remoteRefreshChannelsButton: document.getElementById("remoteRefreshChannelsButton"),
+  remoteChannelsList: document.getElementById("remoteChannelsList"),
   permissionsList: document.getElementById("permissionsList"),
   grantAllButton: document.getElementById("grantAllButton"),
   revokeAllButton: document.getElementById("revokeAllButton"),
@@ -79,6 +87,7 @@ const elements = {
 const PROTOCOL_VERSION = "1.0.0";
 const WRAPPER_KEY = "__kitstudioEnvelope";
 const THEME_STORAGE_KEY = "kitstudio.theme";
+const LAST_KIT_STORAGE_KEY = "kitstudio.lastKitId";
 const RUNNER_PRESET_STORAGE_KEY = "kitstudio.runnerPreset";
 const RUNNER_SCALE_STORAGE_KEY = "kitstudio.runnerScale";
 const KEYBOARD_MOCK_STORAGE_KEY = "kitstudio.keyboardMock";
@@ -121,6 +130,80 @@ function isPlainObject(value) {
 
 function safeText(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function getLastKitPreference() {
+  try {
+    const stored = safeText(localStorage.getItem(LAST_KIT_STORAGE_KEY));
+    return stored || null;
+  } catch {
+    return null;
+  }
+}
+
+function persistLastKitPreference(kitId) {
+  const value = safeText(kitId);
+  if (!value) {
+    return;
+  }
+  try {
+    localStorage.setItem(LAST_KIT_STORAGE_KEY, value);
+  } catch {
+    // ignore
+  }
+}
+
+async function refreshHealthMeta() {
+  if (!elements.serverVersion) {
+    return;
+  }
+  try {
+    const resp = await fetch("/api/health", { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      return;
+    }
+    const payload = await resp.json();
+    const version = safeText(payload?.server?.version);
+    const commit = safeText(payload?.server?.gitCommit);
+    const displayVersion = version ? `v${version}` : "dev";
+    const shortCommit = commit ? commit.slice(0, 12) : "";
+    elements.serverVersion.textContent = shortCommit ? `${displayVersion} · ${shortCommit}` : displayVersion;
+    elements.serverVersion.title = commit ? `git: ${commit}` : "";
+  } catch {
+    // ignore
+  }
+}
+
+async function copyToClipboard(text) {
+  const value = typeof text === "string" ? text : String(text ?? "");
+  if (!value) {
+    return false;
+  }
+
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = value;
+    ta.setAttribute("readonly", "true");
+    ta.style.position = "fixed";
+    ta.style.left = "-10000px";
+    ta.style.top = "-10000px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand && document.execCommand("copy");
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
 }
 
 function normalizeThemePreference(value) {
@@ -659,6 +742,21 @@ function mirrorEnvelopeToRemote(direction, envelope) {
   });
 }
 
+function flashRemoteAttachHint(message) {
+  if (!elements.remoteAttachModeHint) {
+    return;
+  }
+
+  const token = nextId("remote-hint");
+  state.remoteAttach.flashToken = token;
+  elements.remoteAttachModeHint.textContent = safeText(message);
+  setTimeout(() => {
+    if (state.remoteAttach.flashToken === token) {
+      updateRemoteAttachUi();
+    }
+  }, 1600);
+}
+
 function setRemoteAttachStatus(status, { error = null } = {}) {
   state.remoteAttach.status = status;
   state.remoteAttach.lastError = error;
@@ -728,7 +826,7 @@ function updateRemoteAttachUi() {
         "提示：镜像会把本地 kit↔host 的 envelopes 写入 channel（远端可订阅），但不会影响本地 Host Simulator。";
     } else if (mode === "bridge") {
       elements.remoteAttachModeHint.textContent =
-        "提示：桥接会在镜像基础上，把 remote 的 host→ui 注入到当前 kit（同 channel 才注入）。";
+        "提示：桥接会在镜像基础上，把 remote 的 host→ui 注入到当前 kit（kitId 匹配才注入）。";
     } else {
       elements.remoteAttachModeHint.textContent =
         "提示：Remote Host 模式会绕过本地 Host Simulator（除 bridge.ready 外不再响应），需要远端宿主回包。";
@@ -751,6 +849,131 @@ function updateRemoteAttachUi() {
   }
 
   elements.remoteAttachStatus.textContent = `未连接（mode=${mode}） · ${base}`;
+}
+
+function getRemoteAttachSseUrl(channelId) {
+  const normalized = normalizeRemoteAttachChannel(channelId);
+  if (!normalized) {
+    return null;
+  }
+  const url = new URL("/api/attach/stream", window.location.origin);
+  url.searchParams.set("channelId", normalized);
+  return url.toString();
+}
+
+function getRemoteAttachPostUrl() {
+  return new URL("/api/attach/envelope", window.location.origin).toString();
+}
+
+async function fetchRemoteAttachChannels({ limit = 50 } = {}) {
+  try {
+    const url = `/api/attach/channels?limit=${encodeURIComponent(String(limit))}`;
+    const resp = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      return { ok: false, channels: [] };
+    }
+    const payload = await resp.json();
+    const channels = Array.isArray(payload?.channels) ? payload.channels : [];
+    return { ok: payload?.ok === true, channels };
+  } catch {
+    return { ok: false, channels: [] };
+  }
+}
+
+async function refreshRemoteAttachChannels() {
+  if (!elements.remoteChannelsList) {
+    return;
+  }
+
+  elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">loading...</div>`;
+  const resp = await fetchRemoteAttachChannels({ limit: 60 });
+  const channels = resp.ok ? resp.channels : [];
+
+  if (!channels.length) {
+    elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">暂无 channels</div>`;
+    return;
+  }
+
+  const html = channels
+    .map((channel) => {
+      const channelId = safeText(channel?.channelId);
+      if (!channelId) {
+        return "";
+      }
+      const count = Number.isFinite(channel?.eventCount) ? channel.eventCount : 0;
+      const lastAt = Number.isFinite(channel?.lastReceivedAtEpochMs) ? formatTime(channel.lastReceivedAtEpochMs) : "-";
+      return `
+        <button
+          type="button"
+          class="w-full text-left rounded px-2 py-1 hover:bg-accent hover:text-accent-foreground transition-colors"
+          data-remote-channel="${escapeHtml(channelId)}"
+        >
+          <div class="flex items-center gap-2">
+            <div class="flex-1 min-w-0 truncate">${escapeHtml(channelId)}</div>
+            <div class="text-muted-foreground tabular-nums">${count}</div>
+            <div class="text-muted-foreground tabular-nums">${escapeHtml(lastAt)}</div>
+          </div>
+        </button>
+      `.trim();
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  elements.remoteChannelsList.innerHTML = `<div class="grid gap-1">${html}</div>`;
+}
+
+async function clearRemoteAttachChannel(channelId) {
+  const normalized = normalizeRemoteAttachChannel(channelId);
+  if (!normalized) {
+    alert("channel 不能为空。");
+    return;
+  }
+
+  try {
+    const url = `/api/attach/channel?channelId=${encodeURIComponent(normalized)}`;
+    const resp = await fetch(url, { method: "DELETE", headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      alert(`清空失败：HTTP ${resp.status}`);
+      return;
+    }
+  } catch (error) {
+    alert(`清空失败：${String(error?.message || error)}`);
+    return;
+  }
+
+  await refreshRemoteAttachChannels();
+  flashRemoteAttachHint("已清空当前 channel history。");
+}
+
+async function exportRemoteAttachChannelHistory(channelId) {
+  const normalized = normalizeRemoteAttachChannel(channelId);
+  if (!normalized) {
+    alert("channel 不能为空。");
+    return;
+  }
+
+  try {
+    const url = `/api/attach/history?channelId=${encodeURIComponent(normalized)}&limit=600`;
+    const resp = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      alert(`导出失败：HTTP ${resp.status}`);
+      return;
+    }
+    const payload = await resp.json();
+    const events = Array.isArray(payload?.events) ? payload.events : [];
+    const snapshot = {
+      kind: "kitstudio.attach.channel",
+      version: 1,
+      exportedAt: nowIso(),
+      channelId: normalized,
+      events
+    };
+    const filename = `kitstudio-attach-channel-${normalized}-${formatFileTimestamp()}.json`;
+    downloadJson(filename, snapshot);
+    flashRemoteAttachHint("已导出 channel history。");
+  } catch (error) {
+    alert(`导出失败：${String(error?.message || error)}`);
+  }
 }
 
 function disconnectRemoteAttach() {
@@ -904,6 +1127,104 @@ function initRemoteAttachControls() {
   elements.remoteConnectButton.addEventListener("click", () => connectRemoteAttach(elements.remoteChannelInput.value));
   elements.remoteDisconnectButton.addEventListener("click", () => disconnectRemoteAttach());
   elements.remoteModeSelect.addEventListener("change", () => applyRemoteAttachMode(elements.remoteModeSelect.value, { persist: true }));
+
+  if (elements.remoteCopySseUrlButton) {
+    elements.remoteCopySseUrlButton.addEventListener("click", async () => {
+      const channelId = getActiveRemoteAttachChannelId();
+      const url = getRemoteAttachSseUrl(channelId);
+      if (!url) {
+        alert("请先填写 channel。");
+        return;
+      }
+      const ok = await copyToClipboard(url);
+      if (!ok) {
+        alert("复制失败。");
+        return;
+      }
+      flashRemoteAttachHint("已复制 SSE URL。");
+    });
+  }
+
+  if (elements.remoteCopyPostExampleButton) {
+    elements.remoteCopyPostExampleButton.addEventListener("click", async () => {
+      const channelId = getActiveRemoteAttachChannelId() || "remote-channel";
+      const postUrl = getRemoteAttachPostUrl();
+      const example = {
+        channelId,
+        direction: "host->ui",
+        origin: "remote-host",
+        envelope: {
+          version: PROTOCOL_VERSION,
+          messageId: "remote-example-1",
+          kitId: state.kitId || "kit-id",
+          surface: state.surface || "panel",
+          source: "host-adapter",
+          target: "function-kit-ui",
+          type: "context.sync",
+          payload: { example: true }
+        }
+      };
+      const curl = `curl -X POST ${postUrl} -H \"Content-Type: application/json\" -d '${JSON.stringify(example)}'`;
+      const ok = await copyToClipboard(curl);
+      if (!ok) {
+        alert("复制失败。");
+        return;
+      }
+      flashRemoteAttachHint("已复制 POST 示例（curl）。");
+    });
+  }
+
+  if (elements.remoteClearChannelButton) {
+    elements.remoteClearChannelButton.addEventListener("click", () => {
+      const channelId = getActiveRemoteAttachChannelId();
+      if (!channelId) {
+        alert("请先填写 channel。");
+        return;
+      }
+      const ok = confirm(`确定要清空 channel=${channelId} 的 history 吗？`);
+      if (!ok) {
+        return;
+      }
+      void clearRemoteAttachChannel(channelId);
+    });
+  }
+
+  if (elements.remoteExportChannelButton) {
+    elements.remoteExportChannelButton.addEventListener("click", () => {
+      const channelId = getActiveRemoteAttachChannelId();
+      if (!channelId) {
+        alert("请先填写 channel。");
+        return;
+      }
+      void exportRemoteAttachChannelHistory(channelId);
+    });
+  }
+
+  if (elements.remoteRefreshChannelsButton) {
+    elements.remoteRefreshChannelsButton.addEventListener("click", () => void refreshRemoteAttachChannels());
+  }
+
+  if (elements.remoteChannelsList) {
+    elements.remoteChannelsList.addEventListener("click", (event) => {
+      const target = event.target && event.target.closest ? event.target.closest("[data-remote-channel]") : null;
+      const channelId = safeText(target?.dataset?.remoteChannel);
+      if (!channelId) {
+        return;
+      }
+      elements.remoteChannelInput.value = channelId;
+      state.remoteAttach.channelId = channelId;
+      persistRemoteAttachChannel(channelId);
+      updateRemoteAttachUi();
+    });
+  }
+
+  if (elements.remoteAttachAdvanced) {
+    elements.remoteAttachAdvanced.addEventListener("toggle", () => {
+      if (elements.remoteAttachAdvanced.open) {
+        void refreshRemoteAttachChannels();
+      }
+    });
+  }
 }
 
 function defaultContext() {
@@ -3460,6 +3781,11 @@ function openKit(kitId) {
     return;
   }
 
+  persistLastKitPreference(kitId);
+  if (elements.kitSelect && elements.kitSelect.value !== kitId) {
+    elements.kitSelect.value = kitId;
+  }
+
   const options = arguments.length > 1 && arguments[1] && typeof arguments[1] === "object" ? arguments[1] : {};
   const resetPermissions = options.resetPermissions !== false;
   const resetStorage = options.resetStorage !== false;
@@ -3568,6 +3894,7 @@ async function bootstrap() {
   initRunnerScaleControls();
   initKeyboardMockControls();
   initRemoteAttachControls();
+  void refreshHealthMeta();
 
   setStatus();
   setActivePanel(state.activePanel);
@@ -3760,7 +4087,9 @@ async function bootstrap() {
     elements.kitSelect.appendChild(option);
   });
   if (kits.length) {
-    elements.kitSelect.value = kits.includes("chat-auto-reply") ? "chat-auto-reply" : kits[0];
+    const stored = getLastKitPreference();
+    const preferred = stored && kits.includes(stored) ? stored : kits.includes("chat-auto-reply") ? "chat-auto-reply" : kits[0];
+    elements.kitSelect.value = preferred;
     openKit(elements.kitSelect.value);
   }
 
