@@ -209,6 +209,9 @@ try {
     return $parsed.data
   }
 
+  # Stabilize layout screenshots and reduce responsive breakpoint surprises.
+  Invoke-AgentBrowser @("set", "viewport", "1600", "900") | Out-Null
+
   function Wait-SessionReady {
     param(
       [int]$TimeoutSec = 20
@@ -406,6 +409,7 @@ try {
     throw "DevTools Tasks panel has no records"
   }
 
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $screenshotPath) | Out-Null
 
   Write-Host "[kit-studio] e2e PASS" -ForegroundColor Green

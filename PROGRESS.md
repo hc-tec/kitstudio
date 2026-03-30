@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-30T21:38:05+08:00  
+> 更新时间：2026-03-30T22:06:26+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -45,6 +45,7 @@
 - E2E（agent-browser / vercel-labs）：
   - 新增稳定回环端点：`src/server.mjs` 的 `GET/POST /api/e2e/echo`
   - E2E 脚本：`scripts/e2e.ps1`（调用 `npx --yes agent-browser ... --json`；输出重定向到 `e2e/logs/`）
+  - UI 截图稳定性：E2E 固定 viewport 为 `1600×900` 并在截图前 `scroll up`，确保输出截图能覆盖完整三栏布局（便于人工验收）
   - 覆盖用例：打开 `file-upload-lab` → 触发 `files.pick` 并自动注入 `e2e/fixtures/hello.txt` → `network.fetch bodyRef` 上传到 `/api/e2e/echo` → 断言 `bodyBytes==fixtureSize` + DevTools 面板 Network/Tasks 有记录
   - 关键稳定性修正：
     - 避免 PowerShell 捕获 agent-browser 输出导致 daemon 首次启动卡住：改为通过 `cmd.exe` 重定向输出文件读取 `--json`
