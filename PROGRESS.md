@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:38:50+08:00  
+> 更新时间：2026-03-31T05:44:55+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -138,6 +138,7 @@
 - Electron Runner（Phase 2）：
   - 新增 `npm run electron`：Electron 打开 KitStudio（自动拉起 server）
   - 安全护栏：阻止远程导航/弹窗/权限请求；限制 http(s) 仅允许 devtools origin（并在 Web 侧增加 postMessage origin/source 校验）
+  - 下载策略：阻止所有下载；导出会话/导出 channel 改为 Save Dialog 写文件（避免 blob download 被误用）
   - 关键落点：`src/electron/main.mjs`、`web/app.js`
 
 - Roadmap：补齐 Phase 3（真机闭环/项目化/可发布）的 TODO 清单：`TODO.md`

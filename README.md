@@ -18,6 +18,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 ## Electron（Phase 2 Runner）
 
 > 说明：Electron 版本更接近“微信开发者工具”形态，并附带基础安全护栏（阻止远程导航/弹窗/权限请求、限制请求 origin）。
+> 下载策略：Electron 会阻止所有下载；会话/Remote Attach 导出改为 Save Dialog 写文件（不会再走浏览器 download）。
 
 ```powershell
 cd TODO/ime-research/repos/kit-studio

@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:38:50+08:00
+> 更新时间：2026-03-31T05:44:55+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -65,7 +65,7 @@
 - [ ] 安全模型补齐：
   - [x] Electron 安全护栏：阻止远程导航/弹窗/权限请求；限制 http(s) 仅允许 devtools origin
   - [x] Web 端基础护栏：仅接受来自 kit iframe 的同源 postMessage（origin+source 校验）
-  - [ ] 禁止远程下载（进一步细分：允许导出会话，禁止 kit 下载）
+  - [x] 禁止下载（Electron）：阻止所有下载；导出会话/导出 channel 改为 Save Dialog 写文件（避免依赖 blob download）
   - [x] Remote Attach allowlist（origin/clientId/kitId）：`kitstudio.config.json` 的 `attach.allow*`
   - [ ] Capability allowlist（origin/capabilities）：按能力粒度限制 kit 的外部访问/下载/网络等（待做）
 

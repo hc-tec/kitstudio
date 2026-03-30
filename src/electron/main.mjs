@@ -1,12 +1,13 @@
-import { BrowserWindow, Menu, app, shell, session } from "electron";
+import { BrowserWindow, Menu, app, dialog, ipcMain, shell, session } from "electron";
 import { spawn } from "node:child_process";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CONFIG_PATH = path.join(REPO_ROOT, "kitstudio.config.json");
+const PRELOAD_PATH = path.join(REPO_ROOT, "src", "electron", "preload.cjs");
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -110,35 +111,12 @@ function installSecurityGuards({ allowedOrigin }) {
   s.setDevicePermissionHandler(() => false);
 
   s.on("will-download", (event, item) => {
-    const url = safeText(item?.getURL?.());
-    if (!url) {
-      event.preventDefault();
-      try {
-        item?.cancel?.();
-      } catch {
-        // ignore
-      }
-      return;
-    }
-
-    // Allow local blob/data downloads (e.g. session export) but block remote http(s) downloads.
+    // Block downloads entirely. Use IPC save dialogs for exports.
+    event.preventDefault();
     try {
-      const parsed = new URL(url);
-      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin !== allowedOrigin) {
-        event.preventDefault();
-        try {
-          item?.cancel?.();
-        } catch {
-          // ignore
-        }
-      }
+      item?.cancel?.();
     } catch {
-      event.preventDefault();
-      try {
-        item?.cancel?.();
-      } catch {
-        // ignore
-      }
+      // ignore
     }
   });
 
@@ -162,6 +140,7 @@ function createMainWindow({ baseUrl, allowedOrigin }) {
     backgroundColor: "#0b1220",
     show: false,
     webPreferences: {
+      preload: PRELOAD_PATH,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -209,6 +188,31 @@ function createMainWindow({ baseUrl, allowedOrigin }) {
 
 let serverProc = null;
 
+function installIpcHandlers() {
+  ipcMain.handle("kitstudio:saveJson", async (_event, payload) => {
+    const suggestedName = safeText(payload?.suggestedName) || "kitstudio.json";
+    const data = payload?.data ?? null;
+
+    const result = await dialog.showSaveDialog({
+      title: "Export JSON",
+      defaultPath: suggestedName,
+      filters: [{ name: "JSON", extensions: ["json"] }]
+    });
+
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+
+    try {
+      const jsonText = JSON.stringify(data, null, 2);
+      await writeFile(result.filePath, jsonText, "utf8");
+      return { ok: true, filePath: result.filePath };
+    } catch (error) {
+      return { ok: false, canceled: false, error: String(error?.message || error) };
+    }
+  });
+}
+
 async function ensureServer({ baseUrl, healthUrl }) {
   const alreadyRunning = await httpGetOk(healthUrl, { timeoutMs: 800 });
   if (alreadyRunning) {
@@ -242,6 +246,7 @@ async function main() {
 
   Menu.setApplicationMenu(null);
   installSecurityGuards({ allowedOrigin });
+  installIpcHandlers();
   await ensureServer({ baseUrl, healthUrl });
 
   createMainWindow({ baseUrl, allowedOrigin });

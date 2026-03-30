@@ -1052,7 +1052,7 @@ async function exportRemoteAttachChannelHistory(channelId) {
       events
     };
     const filename = `kitstudio-attach-channel-${normalized}-${formatFileTimestamp()}.json`;
-    downloadJson(filename, snapshot);
+    await saveJsonFile(filename, snapshot);
     flashRemoteAttachHint("已导出 channel history。");
   } catch (error) {
     alert(`导出失败：${String(error?.message || error)}`);
@@ -1926,10 +1926,37 @@ function downloadJson(filename, data) {
   URL.revokeObjectURL(url);
 }
 
-function exportSession() {
+function isElectronEnvironment() {
+  try {
+    return typeof navigator === "object" && /Electron/i.test(navigator.userAgent || "");
+  } catch {
+    return false;
+  }
+}
+
+async function saveJsonFile(filename, data) {
+  const bridge = globalThis.__kitstudioElectron__;
+  if (bridge && typeof bridge.saveJson === "function") {
+    const result = await bridge.saveJson({ suggestedName: filename, data });
+    if (result && result.ok === true) {
+      return true;
+    }
+    return false;
+  }
+
+  if (isElectronEnvironment()) {
+    alert("当前在 Electron 环境，但导出桥接不可用。请重启 Electron（或改用 Web 版导出）。");
+    return false;
+  }
+
+  downloadJson(filename, data);
+  return true;
+}
+
+async function exportSession() {
   const kitId = state.kitId || "unknown-kit";
   const filename = `kitstudio-session-${kitId}-${formatFileTimestamp()}.json`;
-  downloadJson(filename, buildSessionSnapshot());
+  await saveJsonFile(filename, buildSessionSnapshot());
 }
 
 function normalizeImportedLog(log) {
@@ -4091,7 +4118,7 @@ async function bootstrap() {
   elements.reloadKitButton.addEventListener("click", () => openKit(state.kitId || elements.kitSelect.value));
   elements.clearLogButton.addEventListener("click", clearLog);
 
-  elements.exportSessionButton.addEventListener("click", exportSession);
+  elements.exportSessionButton.addEventListener("click", () => void exportSession());
   elements.importSessionButton.addEventListener("click", () => elements.importSessionFile.click());
   elements.importSessionFile.addEventListener("change", async () => {
     const file = elements.importSessionFile.files && elements.importSessionFile.files[0];
