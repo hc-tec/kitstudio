@@ -79,7 +79,11 @@
   }
 
   body {
-    @apply m-0 bg-background text-foreground font-sans;
+    @apply m-0 bg-background text-foreground font-sans flex flex-col;
+  }
+
+  [hidden] {
+    display: none !important;
   }
 }
 

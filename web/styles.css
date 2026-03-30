@@ -612,9 +612,15 @@ html,
 
 body {
   margin: 0px;
+  display: flex;
+  flex-direction: column;
   background-color: hsl(var(--background));
   font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, Apple Color Emoji, Segoe UI Emoji;
   color: hsl(var(--foreground));
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .muted {
