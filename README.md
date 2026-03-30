@@ -60,7 +60,9 @@ npm run electron
   - 列表：`GET /api/attach/channels`
   - 清空：`DELETE /api/attach/channel?channelId=<channel>`
   - UI 侧「高级 / Channels」支持：复制 SSE URL / 复制 POST 示例 / 导出当前 channel history（JSON）
-- allowlist（可选）：在 `kitstudio.config.json` 配置 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）。
+- 安全（可选）：
+  - token：在 `kitstudio.config.json` 配置 `attach.token`（或 env `KITSTUDIO_ATTACH_TOKEN`）；UI「高级 / Channels」可填写 token 用于 SSE/fetch/curl 示例。
+  - allowlist：在 `kitstudio.config.json` 配置 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）。
 - 版本标识：`GET /api/health` 会输出 `version/gitCommit`，并在 UI 顶部显示短 commit（用于排查“旧 server 常驻”）。
 
 ## 端到端测试（agent-browser / vercel-labs）

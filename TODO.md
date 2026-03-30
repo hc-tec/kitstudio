@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:22:16+08:00
+> 更新时间：2026-03-31T05:33:02+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -89,7 +89,10 @@
   - [x] 版本标识：`/api/health` 输出版本号/commit（并在 UI 顶部显示）
 - [ ] 安全与隔离：
   - [x] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入（`kitstudio.config.json`）
-  - [ ] 输入法宿主接线需鉴权（token/一次性 code/本机回环限制）
+  - [ ] 输入法宿主接线鉴权：
+    - [x] token（可选）：`kitstudio.config.json attach.token` / env `KITSTUDIO_ATTACH_TOKEN`
+    - [ ] 一次性 code（待做）
+    - [ ] 本机回环限制（待做）
   - [ ] 最小权限：Remote Host 模式默认禁用，需显式开启并提示风险
 
 ## 约定

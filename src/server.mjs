@@ -73,6 +73,7 @@ async function loadConfig() {
     ) ?? null;
 
   const attach = config.attach && typeof config.attach === "object" ? config.attach : {};
+  const token = safeText(process.env.KITSTUDIO_ATTACH_TOKEN || attach.token) || null;
   const allowOrigins = Array.isArray(attach.allowOrigins) ? attach.allowOrigins.map((v) => safeText(v)).filter(Boolean) : null;
   const allowClientIds = Array.isArray(attach.allowClientIds) ? attach.allowClientIds.map((v) => safeText(v)).filter(Boolean) : null;
   const allowKitIds = Array.isArray(attach.allowKitIds) ? attach.allowKitIds.map((v) => safeText(v)).filter(Boolean) : null;
@@ -85,6 +86,7 @@ async function loadConfig() {
       runtimeSdkRoot
     },
     attach: {
+      token,
       allowOrigins: allowOrigins && allowOrigins.length ? allowOrigins : null,
       allowClientIds: allowClientIds && allowClientIds.length ? allowClientIds : null,
       allowKitIds: allowKitIds && allowKitIds.length ? allowKitIds : null
@@ -338,6 +340,47 @@ function isAttachAllowed({ config, origin, clientId, envelope }) {
   }
 
   return true;
+}
+
+function getAttachTokenFromRequest(req, url) {
+  const fromQuery = safeText(url?.searchParams?.get?.("token"));
+  if (fromQuery) {
+    return fromQuery;
+  }
+
+  const headerAuth = safeText(req?.headers?.authorization);
+  if (headerAuth.toLowerCase().startsWith("bearer ")) {
+    return safeText(headerAuth.slice(7));
+  }
+
+  const headerToken = safeText(req?.headers?.["x-kitstudio-token"]);
+  if (headerToken) {
+    return headerToken;
+  }
+
+  return null;
+}
+
+function requireAttachAuth({ config, req, res, url }) {
+  const expected = safeText(config?.attach?.token);
+  if (!expected) {
+    return true;
+  }
+
+  const actual = getAttachTokenFromRequest(req, url);
+  if (actual && actual === expected) {
+    return true;
+  }
+
+  sendJson(res, 401, {
+    ok: false,
+    error: {
+      code: "attach_unauthorized",
+      message: "attach endpoint requires a valid token.",
+      retryable: false
+    }
+  });
+  return false;
 }
 
 function getAttachChannel(channelId) {
@@ -767,12 +810,16 @@ const server = http.createServer(async (req, res) => {
         channels: attachEventsByChannel.size,
         clients: attachClients.size,
         seq: attachEventSeq,
-        eventLimit: ATTACH_EVENT_LIMIT
+        eventLimit: ATTACH_EVENT_LIMIT,
+        authRequired: Boolean(config.attach.token)
       }
     });
   }
 
   if (pathname === "/api/attach/history" && req.method === "GET") {
+    if (!requireAttachAuth({ config, req, res, url })) {
+      return;
+    }
     const channelId = normalizeAttachChannelId(url.searchParams.get("channelId"));
     const limitRaw = Number.parseInt(url.searchParams.get("limit") || "120", 10);
     const limit = Number.isFinite(limitRaw) ? Math.min(600, Math.max(1, limitRaw)) : 120;
@@ -782,6 +829,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/channels" && req.method === "GET") {
+    if (!requireAttachAuth({ config, req, res, url })) {
+      return;
+    }
     const limitRaw = Number.parseInt(url.searchParams.get("limit") || "50", 10);
     const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(1, limitRaw)) : 50;
 
@@ -805,6 +855,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/channel" && req.method === "DELETE") {
+    if (!requireAttachAuth({ config, req, res, url })) {
+      return;
+    }
     const channelId = normalizeAttachChannelId(url.searchParams.get("channelId"));
     if (!channelId) {
       return sendJson(res, 400, {
@@ -825,6 +878,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/stream" && req.method === "GET") {
+    if (!requireAttachAuth({ config, req, res, url })) {
+      return;
+    }
     const channelId = normalizeAttachChannelId(url.searchParams.get("channelId")) || null;
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -856,6 +912,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/envelope" && req.method === "POST") {
+    if (!requireAttachAuth({ config, req, res, url })) {
+      return;
+    }
     try {
       const body = await readJsonBody(req, { maxBytes: 2 * 1024 * 1024 });
       const channelId = normalizeAttachChannelId(body.channelId) || normalizeAttachChannelId(url.searchParams.get("channelId"));

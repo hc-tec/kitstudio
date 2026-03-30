@@ -28,6 +28,7 @@ const elements = {
   remoteModeSelect: document.getElementById("remoteModeSelect"),
   remoteAttachModeHint: document.getElementById("remoteAttachModeHint"),
   remoteAttachAdvanced: document.getElementById("remoteAttachAdvanced"),
+  remoteTokenInput: document.getElementById("remoteTokenInput"),
   remoteCopySseUrlButton: document.getElementById("remoteCopySseUrlButton"),
   remoteCopyPostExampleButton: document.getElementById("remoteCopyPostExampleButton"),
   remoteClearChannelButton: document.getElementById("remoteClearChannelButton"),
@@ -93,6 +94,7 @@ const RUNNER_SCALE_STORAGE_KEY = "kitstudio.runnerScale";
 const KEYBOARD_MOCK_STORAGE_KEY = "kitstudio.keyboardMock";
 const REMOTE_ATTACH_CHANNEL_STORAGE_KEY = "kitstudio.remoteAttach.channelId";
 const REMOTE_ATTACH_MODE_STORAGE_KEY = "kitstudio.remoteAttach.mode";
+const REMOTE_ATTACH_TOKEN_STORAGE_KEY = "kitstudio.remoteAttach.token";
 const REMOTE_ATTACH_ORIGIN_DEVTOOLS = "kitstudio:devtools";
 
 function nowIso() {
@@ -617,6 +619,11 @@ function normalizeRemoteAttachMode(value) {
   return null;
 }
 
+function normalizeRemoteAttachToken(value) {
+  const text = safeText(value);
+  return text || null;
+}
+
 function getRemoteAttachChannelPreference() {
   try {
     const stored = normalizeRemoteAttachChannel(localStorage.getItem(REMOTE_ATTACH_CHANNEL_STORAGE_KEY));
@@ -641,6 +648,18 @@ function getRemoteAttachModePreference() {
   return "observe";
 }
 
+function getRemoteAttachTokenPreference() {
+  try {
+    const stored = normalizeRemoteAttachToken(localStorage.getItem(REMOTE_ATTACH_TOKEN_STORAGE_KEY));
+    if (stored) {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 function persistRemoteAttachChannel(channelId) {
   const normalized = normalizeRemoteAttachChannel(channelId);
   if (!normalized) {
@@ -660,6 +679,19 @@ function persistRemoteAttachMode(mode) {
   }
   try {
     localStorage.setItem(REMOTE_ATTACH_MODE_STORAGE_KEY, normalized);
+  } catch {
+    // ignore
+  }
+}
+
+function persistRemoteAttachToken(token) {
+  const normalized = normalizeRemoteAttachToken(token);
+  try {
+    if (normalized) {
+      localStorage.setItem(REMOTE_ATTACH_TOKEN_STORAGE_KEY, normalized);
+    } else {
+      localStorage.removeItem(REMOTE_ATTACH_TOKEN_STORAGE_KEY);
+    }
   } catch {
     // ignore
   }
@@ -692,6 +724,14 @@ function getActiveRemoteAttachChannelId() {
   );
 }
 
+function getActiveRemoteAttachToken() {
+  return (
+    normalizeRemoteAttachToken(state.remoteAttach.token) ||
+    normalizeRemoteAttachToken(elements.remoteTokenInput?.value) ||
+    null
+  );
+}
+
 async function postRemoteAttachEnvelope({ channelId, direction, envelope, origin = null } = {}) {
   const normalizedChannelId = normalizeRemoteAttachChannel(channelId);
   const normalizedDirection = direction === "ui->host" || direction === "host->ui" ? direction : null;
@@ -710,11 +750,13 @@ async function postRemoteAttachEnvelope({ channelId, direction, envelope, origin
   }
 
   try {
+    const token = getActiveRemoteAttachToken();
     const resp = await fetch("/api/attach/envelope", {
       method: "POST",
       headers: {
         Accept: "application/json",
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : null)
       },
       body: JSON.stringify(payload)
     });
@@ -814,6 +856,9 @@ function updateRemoteAttachUi() {
   if (elements.remoteChannelInput) {
     elements.remoteChannelInput.disabled = connected || status === "connecting";
   }
+  if (elements.remoteTokenInput) {
+    elements.remoteTokenInput.disabled = connected || status === "connecting";
+  }
   if (elements.remoteModeSelect) {
     elements.remoteModeSelect.value = mode;
   }
@@ -856,8 +901,12 @@ function getRemoteAttachSseUrl(channelId) {
   if (!normalized) {
     return null;
   }
+  const token = getActiveRemoteAttachToken();
   const url = new URL("/api/attach/stream", window.location.origin);
   url.searchParams.set("channelId", normalized);
+  if (token) {
+    url.searchParams.set("token", token);
+  }
   return url.toString();
 }
 
@@ -867,8 +916,18 @@ function getRemoteAttachPostUrl() {
 
 async function fetchRemoteAttachChannels({ limit = 50 } = {}) {
   try {
-    const url = `/api/attach/channels?limit=${encodeURIComponent(String(limit))}`;
-    const resp = await fetch(url, { headers: { Accept: "application/json" } });
+    const token = getActiveRemoteAttachToken();
+    const url = new URL("/api/attach/channels", window.location.origin);
+    url.searchParams.set("limit", String(limit));
+    if (token) {
+      url.searchParams.set("token", token);
+    }
+    const resp = await fetch(url.toString(), {
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : null)
+      }
+    });
     if (!resp.ok) {
       return { ok: false, channels: [] };
     }
@@ -930,8 +989,19 @@ async function clearRemoteAttachChannel(channelId) {
   }
 
   try {
-    const url = `/api/attach/channel?channelId=${encodeURIComponent(normalized)}`;
-    const resp = await fetch(url, { method: "DELETE", headers: { Accept: "application/json" } });
+    const token = getActiveRemoteAttachToken();
+    const url = new URL("/api/attach/channel", window.location.origin);
+    url.searchParams.set("channelId", normalized);
+    if (token) {
+      url.searchParams.set("token", token);
+    }
+    const resp = await fetch(url.toString(), {
+      method: "DELETE",
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : null)
+      }
+    });
     if (!resp.ok) {
       alert(`清空失败：HTTP ${resp.status}`);
       return;
@@ -953,8 +1023,19 @@ async function exportRemoteAttachChannelHistory(channelId) {
   }
 
   try {
-    const url = `/api/attach/history?channelId=${encodeURIComponent(normalized)}&limit=600`;
-    const resp = await fetch(url, { headers: { Accept: "application/json" } });
+    const token = getActiveRemoteAttachToken();
+    const url = new URL("/api/attach/history", window.location.origin);
+    url.searchParams.set("channelId", normalized);
+    url.searchParams.set("limit", "600");
+    if (token) {
+      url.searchParams.set("token", token);
+    }
+    const resp = await fetch(url.toString(), {
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : null)
+      }
+    });
     if (!resp.ok) {
       alert(`导出失败：HTTP ${resp.status}`);
       return;
@@ -998,15 +1079,25 @@ function connectRemoteAttach(channelId) {
     return;
   }
 
+  const token = getActiveRemoteAttachToken();
+  if (token) {
+    state.remoteAttach.token = token;
+    persistRemoteAttachToken(token);
+  }
+
   disconnectRemoteAttach();
   state.remoteAttach.channelId = normalized;
   persistRemoteAttachChannel(normalized);
   setRemoteAttachStatus("connecting");
 
-  const url = `/api/attach/stream?channelId=${encodeURIComponent(normalized)}`;
-  const es = new EventSource(url);
+  const url = new URL("/api/attach/stream", window.location.origin);
+  url.searchParams.set("channelId", normalized);
+  if (token) {
+    url.searchParams.set("token", token);
+  }
+  const es = new EventSource(url.toString());
   state.remoteAttach.eventSource = es;
-  void loadRemoteAttachHistory(normalized);
+  void loadRemoteAttachHistory(normalized, { token });
 
   es.onopen = () => {
     state.remoteAttach.connected = true;
@@ -1038,15 +1129,25 @@ function inferDirectionFromEnvelope(envelope) {
   return null;
 }
 
-async function loadRemoteAttachHistory(channelId) {
+async function loadRemoteAttachHistory(channelId, { token = null } = {}) {
   const normalized = normalizeRemoteAttachChannel(channelId);
   if (!normalized) {
     return;
   }
 
   try {
-    const url = `/api/attach/history?channelId=${encodeURIComponent(normalized)}&limit=200`;
-    const resp = await fetch(url, { headers: { Accept: "application/json" } });
+    const url = new URL("/api/attach/history", window.location.origin);
+    url.searchParams.set("channelId", normalized);
+    url.searchParams.set("limit", "200");
+    if (token) {
+      url.searchParams.set("token", token);
+    }
+    const resp = await fetch(url.toString(), {
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : null)
+      }
+    });
     if (!resp.ok) {
       return;
     }
@@ -1122,6 +1223,17 @@ function initRemoteAttachControls() {
   state.remoteAttach.mode = storedMode;
   elements.remoteModeSelect.value = storedMode;
 
+  const storedToken = getRemoteAttachTokenPreference();
+  state.remoteAttach.token = storedToken;
+  if (elements.remoteTokenInput) {
+    elements.remoteTokenInput.value = storedToken || "";
+    elements.remoteTokenInput.addEventListener("input", () => {
+      const token = normalizeRemoteAttachToken(elements.remoteTokenInput.value);
+      state.remoteAttach.token = token;
+      persistRemoteAttachToken(token);
+    });
+  }
+
   updateRemoteAttachUi();
 
   elements.remoteConnectButton.addEventListener("click", () => connectRemoteAttach(elements.remoteChannelInput.value));
@@ -1148,6 +1260,7 @@ function initRemoteAttachControls() {
   if (elements.remoteCopyPostExampleButton) {
     elements.remoteCopyPostExampleButton.addEventListener("click", async () => {
       const channelId = getActiveRemoteAttachChannelId() || "remote-channel";
+      const token = getActiveRemoteAttachToken();
       const postUrl = getRemoteAttachPostUrl();
       const example = {
         channelId,
@@ -1164,7 +1277,8 @@ function initRemoteAttachControls() {
           payload: { example: true }
         }
       };
-      const curl = `curl -X POST ${postUrl} -H \"Content-Type: application/json\" -d '${JSON.stringify(example)}'`;
+      const authHeader = token ? ` -H \"Authorization: Bearer ${token}\"` : "";
+      const curl = `curl -X POST ${postUrl}${authHeader} -H \"Content-Type: application/json\" -d '${JSON.stringify(example)}'`;
       const ok = await copyToClipboard(curl);
       if (!ok) {
         alert("复制失败。");
@@ -1268,11 +1382,13 @@ const state = {
     mode: "observe",
     status: "disconnected",
     channelId: null,
+    token: null,
     connected: false,
     source: "sse",
     eventSource: null,
     lastError: null,
     connectedAtEpochMs: null,
+    flashToken: null,
     seenEventIds: new Set()
   },
   requestedPermissions: [],

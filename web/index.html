@@ -167,6 +167,16 @@
               高级 / Channels
             </summary>
             <div class="mt-2 grid gap-2">
+              <label class="block">
+                <div class="muted">token（可选）</div>
+                <input
+                  id="remoteTokenInput"
+                  class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  type="password"
+                  placeholder="attach-token"
+                  aria-label="Remote attach token"
+                />
+              </label>
               <div class="row row--tight flex-wrap">
                 <button
                   id="remoteCopySseUrlButton"
