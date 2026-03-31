@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T14:24:31+08:00
+> 更新时间：2026-03-31T15:53:44+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -60,6 +60,7 @@
   - [x] 桥接注入：remote 的 `host->ui` envelopes 可注入到当前 kit（同 kitId 才注入）
   - [x] 镜像输出：本地 kit 的 `ui->host/host->ui` 会写入 channel（origin=kitstudio:devtools，避免自回环）
   - [x] Channels 管理与导出：`GET /api/attach/channels`、`DELETE /api/attach/channel`、UI 高级区（复制 URL/导出 channel）
+  - [x] Channel 选择体验：channel 留空可自动选择“最近可用”channel；Channels 列表展示 origin/kitId/client/type 元信息；点列表即可一键连接
   - [ ] Android/Windows 宿主可把 envelopes 推到 KitStudio（WebSocket/HTTP）
     - [x] Android（fcitx5-android）：HTTP push（可开关 + baseUrl/token prefs，`POST /api/attach/envelope`）
     - [ ] Android 真机验收：Remote Attach 实时抓包 + 截图留证（agent-browser `screenshot --annotate`）

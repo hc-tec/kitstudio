@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T14:24:31+08:00  
+> 更新时间：2026-03-31T15:53:44+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -151,3 +151,11 @@
     - transport：`TODO/ime-research/repos/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/functionkit/FunctionKitKitStudioRemoteAttach.kt`
     - hooks：`FunctionKitWebViewHost.dispatchEnvelope`（host→ui）+ `FunctionKitWindow.handleUiEnvelope`（ui→host）
   - 下一步：真机验收（启用 prefs + `adb reverse tcp:39001 tcp:39001` 或 LAN/Tailscale URL），KitStudio Remote Attach 收到 `origin=fcitx5-android` 事件并截图留证（agent-browser `screenshot --annotate`）。
+
+- Remote Attach（可用性改进，减少“抄 channelId / 反复点击”）：
+  - channel 输入为空时，点击「连接」会自动选择“最近可用”的 channel；否则会自动展开 Channels 列表引导选择。
+  - Channels 列表显示 origin/kitId/client/surface/type 等元信息，并支持“一键点击即连接”。
+  - 关键准则（ui-ux-pro-max）：
+    - Forms & Feedback：把 “alert 报错” 改为“自动补全 + 引导选择”，减少挫败与重复操作。
+    - 信息层级：把高频动作（连接）保持在首屏，把发现/选择（Channels）保持在可展开区域，并提供更强的列表信息密度（但保持可读）。
+    - Accessibility：列表仍为 button（可键盘/可聚焦），focus ring 与 hover 状态保持一致。
