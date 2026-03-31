@@ -159,9 +159,14 @@ function Repair-AgentBrowserSessionState {
 }
 
 $config = Get-Content -Encoding utf8 .\kitstudio.config.json | ConvertFrom-Json
-$kitstudioHost = if ($env:KITSTUDIO_HOST) { $env:KITSTUDIO_HOST } else { $config.host }
+$kitstudioListenHost = if ($env:KITSTUDIO_HOST) { $env:KITSTUDIO_HOST } else { $config.host }
 $port = if ($env:KITSTUDIO_PORT) { [int]$env:KITSTUDIO_PORT } else { [int]$config.port }
-$baseUrl = "http://$kitstudioHost`:$port/"
+$kitstudioClientHost = if ($env:KITSTUDIO_CLIENT_HOST) { $env:KITSTUDIO_CLIENT_HOST } else { $kitstudioListenHost }
+if ($kitstudioClientHost -eq "0.0.0.0") {
+  $kitstudioClientHost = "127.0.0.1"
+}
+
+$baseUrl = "http://$kitstudioClientHost`:$port/"
 $healthUrl = "${baseUrl}api/health"
 
 $startedServer = $false
@@ -175,16 +180,20 @@ try {
   $attachOk = $healthOk -and (Test-HttpOk -Url $attachProbeUrl -TimeoutSec 2)
   $packagesProbeUrl = "${baseUrl}api/kit-packages"
   $packagesOk = $healthOk -and (Test-HttpOk -Url $packagesProbeUrl -TimeoutSec 5)
+  $delayProbeUrl = "${baseUrl}api/e2e/delay?ms=0"
+  $delayOk = $healthOk -and (Test-HttpOk -Url $delayProbeUrl -TimeoutSec 5)
 
-  if (-not $healthOk -or -not $attachOk -or -not $packagesOk) {
-    if ($healthOk -and (-not $attachOk -or -not $packagesOk)) {
+  if (-not $healthOk -or -not $attachOk -or -not $packagesOk -or -not $delayOk) {
+    if ($healthOk -and (-not $attachOk -or -not $packagesOk -or -not $delayOk)) {
       $missing = @()
       if (-not $attachOk) { $missing += "attach" }
       if (-not $packagesOk) { $missing += "kit-packages" }
+      if (-not $delayOk) { $missing += "e2e-delay" }
       $missingText = if ($missing.Count -gt 0) { $missing -join "+" } else { "unknown" }
       $details = @()
       if (-not $attachOk) { $details += $attachProbeUrl }
       if (-not $packagesOk) { $details += $packagesProbeUrl }
+      if (-not $delayOk) { $details += $delayProbeUrl }
       $detailsText = if ($details.Count -gt 0) { $details -join "; " } else { "" }
       Write-Host "[kit-studio] e2e: existing server is healthy but missing endpoints ($missingText) ($detailsText) → restart" -ForegroundColor Yellow
       Stop-KitStudioServerOnPort -Port $port | Out-Null
@@ -195,7 +204,7 @@ try {
     $serverLogOut = (Resolve-Path .\e2e\logs).Path + "\\kitstudio-server.out.log"
     $serverLogErr = (Resolve-Path .\e2e\logs).Path + "\\kitstudio-server.err.log"
 
-    $env:KITSTUDIO_HOST = $kitstudioHost
+    $env:KITSTUDIO_HOST = $kitstudioListenHost
     $env:KITSTUDIO_PORT = "$port"
 
     $serverProc = Start-Process -FilePath node -ArgumentList @(".\\src\\server.mjs") -WorkingDirectory $repoRoot -PassThru -RedirectStandardOutput $serverLogOut -RedirectStandardError $serverLogErr
@@ -226,16 +235,36 @@ try {
   }
 
   $shotHome = Join-Path $screenshotDir "kitstudio-e2e-01-home.png"
+  $shotThemeDark = Join-Path $screenshotDir "kitstudio-e2e-00-theme-dark.png"
+  $shotThemeLight = Join-Path $screenshotDir "kitstudio-e2e-00-theme-light.png"
+  $shotRunnerControls = Join-Path $screenshotDir "kitstudio-e2e-00-runner-controls.png"
   $shotPackages = Join-Path $screenshotDir "kitstudio-e2e-01b-packages.png"
   $shotWorkspaceImport = Join-Path $screenshotDir "kitstudio-e2e-01c-workspace-import.png"
   $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
+  $shotDelayTaskDebug = Join-Path $screenshotDir "kitstudio-e2e-02a-delay-task-detect.png"
+  $shotTaskCancelDebug = Join-Path $screenshotDir "kitstudio-e2e-02aa-task-cancel-failed.png"
+  $shotDevtoolsInspector = Join-Path $screenshotDir "kitstudio-e2e-02a-devtools-inspector.png"
+  $shotDevtoolsStorage = Join-Path $screenshotDir "kitstudio-e2e-02b-devtools-storage.png"
+  $shotDevtoolsNetwork = Join-Path $screenshotDir "kitstudio-e2e-02c-devtools-network.png"
+  $shotDevtoolsFiles = Join-Path $screenshotDir "kitstudio-e2e-02d-devtools-files.png"
+  $shotDevtoolsTasks = Join-Path $screenshotDir "kitstudio-e2e-02e-devtools-tasks.png"
+  $shotSessionExport = Join-Path $screenshotDir "kitstudio-e2e-02f-session-export.png"
+  $shotSessionImport = Join-Path $screenshotDir "kitstudio-e2e-02g-session-import.png"
+  $shotWorkspaceExport = Join-Path $screenshotDir "kitstudio-e2e-02h-workspace-export.png"
+  $shotTopbarActions = Join-Path $screenshotDir "kitstudio-e2e-02i-topbar-actions.png"
   $shotBridge = Join-Path $screenshotDir "kitstudio-e2e-03-bridge-debugger.png"
   $shotRemoteAttach = Join-Path $screenshotDir "kitstudio-e2e-03b-remote-attach.png"
   $shotRemoteAttachChannels = Join-Path $screenshotDir "kitstudio-e2e-03c-remote-attach-channels.png"
+  $shotRemoteAttachPairCode = Join-Path $screenshotDir "kitstudio-e2e-03d-remote-attach-pair-code.png"
   $shotHooksObserve = Join-Path $screenshotDir "kitstudio-e2e-04-ime-hooks-observe.png"
   $shotHooksIntercept = Join-Path $screenshotDir "kitstudio-e2e-05-ime-hooks-intercept.png"
   $shotAnnotated = Join-Path $screenshotDir "kitstudio-e2e-99-annotated.png"
   $screenshotPath = Join-Path $screenshotDir "kitstudio-e2e.png"
+
+  New-Item -ItemType Directory -Force .\e2e\tmp | Out-Null
+  $tmpDir = (Resolve-Path .\e2e\tmp).Path
+  $exportedSessionPath = Join-Path $tmpDir "kitstudio-session-export.json"
+  $exportedWorkspacePath = Join-Path $tmpDir "kitstudio-workspace-export.json"
 
   function Invoke-AgentBrowser {
     param(
@@ -313,6 +342,15 @@ try {
 
   # Stabilize layout screenshots and reduce responsive breakpoint surprises.
   Invoke-AgentBrowser @("set", "viewport", "1600", "900") | Out-Null
+
+  function Invoke-AgentBrowserEvalResult {
+    param(
+      [Parameter(Mandatory = $true)][string]$Script
+    )
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Script)
+    $b64 = [Convert]::ToBase64String($bytes)
+    return (Invoke-AgentBrowser @("eval", "-b", $b64)).result
+  }
 
   function Wait-SessionReady {
     param(
@@ -414,11 +452,63 @@ try {
   Write-Host "[kit-studio] e2e: KitStudio loaded" -ForegroundColor Cyan
   Invoke-AgentBrowser @("wait", "#kitSelect") | Out-Null
   Invoke-AgentBrowser @("wait", "#runnerPresetSelect") | Out-Null
+  Invoke-AgentBrowser @("wait", "#themeSelect") | Out-Null
+  Invoke-AgentBrowser @("wait", "#runnerScaleSelect") | Out-Null
+  Invoke-AgentBrowser @("wait", "#keyboardMockSelect") | Out-Null
+
+  # Ensure persistent UI preferences don't break deterministic E2E flows.
+  $null = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  try { localStorage.removeItem('kitstudio.remoteAttach.token'); } catch {}
+  try { localStorage.removeItem('kitstudio.remoteAttach.channelId'); } catch {}
+  try {
+    const tokenInput = document.querySelector('#remoteTokenInput');
+    if (tokenInput) {
+      tokenInput.value = '';
+      tokenInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  } catch {}
+  try {
+    const channelInput = document.querySelector('#remoteChannelInput');
+    if (channelInput) {
+      channelInput.value = '';
+      channelInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  } catch {}
+  return true;
+})()
+"@
+
+  Invoke-AgentBrowser @("select", "#themeSelect", "system") | Out-Null
   Invoke-AgentBrowser @("select", "#runnerPresetSelect", "ime-panel") | Out-Null
+  Invoke-AgentBrowser @("select", "#runnerScaleSelect", "0.8") | Out-Null
+  Invoke-AgentBrowser @("select", "#keyboardMockSelect", "off") | Out-Null
   Write-Host "[kit-studio] e2e: kit selector ready" -ForegroundColor Cyan
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHome) | Out-Null
+
+  # Visual: theme toggles (Light/Dark/System).
+  Write-Host "[kit-studio] e2e: theme dark/light" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("select", "#themeSelect", "dark") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("screenshot", $shotThemeDark) | Out-Null
+  Invoke-AgentBrowser @("select", "#themeSelect", "light") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("screenshot", $shotThemeLight) | Out-Null
+  Invoke-AgentBrowser @("select", "#themeSelect", "system") | Out-Null
+
+  # Visual: runner viewport presets + scale + keyboard mock.
+  Write-Host "[kit-studio] e2e: runner controls" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("select", "#runnerPresetSelect", "ime-inline") | Out-Null
+  Invoke-AgentBrowser @("select", "#runnerScaleSelect", "0.9") | Out-Null
+  Invoke-AgentBrowser @("select", "#keyboardMockSelect", "280") | Out-Null
+  Start-Sleep -Milliseconds 250
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotRunnerControls) | Out-Null
+  Invoke-AgentBrowser @("select", "#runnerPresetSelect", "ime-panel") | Out-Null
+  Invoke-AgentBrowser @("select", "#runnerScaleSelect", "0.8") | Out-Null
+  Invoke-AgentBrowser @("select", "#keyboardMockSelect", "off") | Out-Null
 
   Write-Host "[kit-studio] e2e: import workspace snapshot" -ForegroundColor Cyan
   Invoke-AgentBrowser @("upload", "#importWorkspaceFile", $workspaceFixturePath) | Out-Null
@@ -429,6 +519,8 @@ try {
 
   Write-Host "[kit-studio] e2e: packages ready" -ForegroundColor Cyan
   Invoke-AgentBrowser @("scrollintoview", "#packagesList") | Out-Null
+  Invoke-AgentBrowser @("click", "#packagesRefreshButton") | Out-Null
+  Start-Sleep -Milliseconds 200
   $deadline = (Get-Date).AddSeconds(30)
   $packagesReady = $false
   while ((Get-Date) -lt $deadline) {
@@ -442,6 +534,26 @@ try {
   if (-not $packagesReady) {
     throw "packages list did not load"
   }
+
+  # Use copy actions (may rely on clipboard permissions in headless).
+  Invoke-AgentBrowser @("click", "#packagesCopyCatalogUrlButton") | Out-Null
+  Start-Sleep -Milliseconds 250
+  Invoke-AgentBrowser @("fill", "#packagesFilterInput", "bridge-debugger") | Out-Null
+  Start-Sleep -Milliseconds 250
+  $bridgeZipCount = (Invoke-AgentBrowser @("get", "count", "#packagesList [data-package-action='copy-zip'][data-kit-id='bridge-debugger']")).count
+  if ([int]$bridgeZipCount -gt 0) {
+    Invoke-AgentBrowser @("click", "#packagesList [data-package-action='copy-zip'][data-kit-id='bridge-debugger']") | Out-Null
+    Start-Sleep -Milliseconds 200
+  }
+  $null = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const input = document.querySelector('#packagesFilterInput');
+  if (!input) return false;
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()
+"@
   Invoke-AgentBrowser @("screenshot", $shotPackages) | Out-Null
 
   Write-Host "[kit-studio] e2e: open kit file-upload-lab" -ForegroundColor Cyan
@@ -452,14 +564,37 @@ try {
   $null = Wait-SessionReady
   Write-Host "[kit-studio] e2e: bridge.ready handshake complete" -ForegroundColor Cyan
 
-  function Invoke-AgentBrowserEvalResult {
-    param(
-      [Parameter(Mandatory = $true)][string]$Script
-    )
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Script)
-    $b64 = [Convert]::ToBase64String($bytes)
-    return (Invoke-AgentBrowser @("eval", "-b", $b64)).result
+  # Use Permissions + Context controls (host side).
+  Write-Host "[kit-studio] e2e: permissions/context controls" -ForegroundColor Cyan
+  $deadline = (Get-Date).AddSeconds(15)
+  $permissionsReady = $false
+  while ((Get-Date) -lt $deadline) {
+    $count = (Invoke-AgentBrowser @("get", "count", "#permissionsList input[type='checkbox']")).count
+    if ([int]$count -gt 0) {
+      $permissionsReady = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
   }
+  if (-not $permissionsReady) {
+    throw "permissions list did not populate after bridge.ready"
+  }
+
+  Invoke-AgentBrowser @("click", "#revokeAllButton") | Out-Null
+  Invoke-AgentBrowser @("click", "#syncPermissionsButton") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("click", "#grantAllButton") | Out-Null
+  Invoke-AgentBrowser @("click", "#syncPermissionsButton") | Out-Null
+
+  $contextJson = @{
+    sourceMessage = "e2e: hello world"
+    selectedText = "e2e_selected"
+    sourcePackage = "kitstudio-e2e"
+  } | ConvertTo-Json -Depth 5 -Compress
+  Invoke-AgentBrowser @("fill", "#contextEditor", $contextJson) | Out-Null
+  Invoke-AgentBrowser @("click", "#syncContextButton") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("click", "#resetContextButton") | Out-Null
 
   Write-Host "[kit-studio] e2e: ensure kit UI ready" -ForegroundColor Cyan
   $deadline = (Get-Date).AddSeconds(20)
@@ -489,6 +624,86 @@ try {
 "@
   if ($heading -ne "File Upload Lab") {
     throw "unexpected kit heading: '$heading'"
+  }
+
+  # Exercise kit actions that hit host APIs: settings.open + storage.get/set.
+  Write-Host "[kit-studio] e2e: settings.open + storage.get/set" -ForegroundColor Cyan
+  $clickedOpenSettings = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#openSettingsButton');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+  if (-not $clickedOpenSettings) {
+    throw "openSettingsButton not found in kit iframe"
+  }
+
+  $clickedSaveSettings = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#saveSettingsButton');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+  if (-not $clickedSaveSettings) {
+    throw "saveSettingsButton not found in kit iframe"
+  }
+  $deadline = (Get-Date).AddSeconds(10)
+  $savedOk = $false
+  while ((Get-Date) -lt $deadline) {
+    $savedOk = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const log = doc && doc.querySelector('#logOutput');
+  const text = log ? (log.textContent || '') : '';
+  return text.includes('saved storage settings');
+})()
+"@
+    if ($savedOk) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $savedOk) {
+    throw "saveSettings did not complete in time"
+  }
+
+  $clickedLoadSettings = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#loadSettingsButton');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+  if (-not $clickedLoadSettings) {
+    throw "loadSettingsButton not found in kit iframe"
+  }
+  $deadline = (Get-Date).AddSeconds(10)
+  $loadedOk = $false
+  while ((Get-Date) -lt $deadline) {
+    $loadedOk = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const log = doc && doc.querySelector('#logOutput');
+  const text = log ? (log.textContent || '') : '';
+  return text.includes('loaded storage settings');
+})()
+"@
+    if ($loadedOk) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $loadedOk) {
+    throw "loadSettings did not complete in time"
   }
 
   # files.pick flow: click kit button -> confirm host dialog -> upload fixture -> wait dialog closes.
@@ -571,6 +786,295 @@ try {
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotUpload) | Out-Null
+
+  # task.cancel flow: start a slow network.fetch then cancel it from the kit iframe.
+  Write-Host "[kit-studio] e2e: task.cancel aborts network.fetch" -ForegroundColor Cyan
+  $delayUrl = "${baseUrl}api/e2e/delay?ms=20000"
+  $delayUrlJson = $delayUrl | ConvertTo-Json -Compress
+  $setDelayUrl = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const input = doc && doc.querySelector('#uploadUrlInput');
+  if (!input) return false;
+  input.value = $delayUrlJson;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()
+"@
+  if (-not $setDelayUrl) {
+    throw "uploadUrlInput not found for delay endpoint"
+  }
+  $actualDelayUrl = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const input = doc && doc.querySelector('#uploadUrlInput');
+  return input ? (input.value || '') : '';
+})()
+"@
+  if ($actualDelayUrl -ne $delayUrl) {
+    throw "delay endpoint URL not applied (expected=$delayUrl actual=$actualDelayUrl)"
+  }
+
+  $clickedDelayUpload = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#uploadButton');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+  if (-not $clickedDelayUpload) {
+    throw "uploadButton not found for delay endpoint"
+  }
+
+  # Find the network.fetch record in DevTools Network list for delayUrl and grab its taskId.
+  $deadline = (Get-Date).AddSeconds(12)
+  $delayTaskId = ""
+  while ((Get-Date) -lt $deadline) {
+    $detailsText = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const wantedUrl = $delayUrlJson;
+  const items = Array.from(document.querySelectorAll('#networkList .network-item'));
+  const match = items.find((item) => {
+    const key = item.querySelector('.key');
+    const text = key ? (key.textContent || '') : '';
+    return Boolean(wantedUrl) && text.includes(wantedUrl);
+  });
+  if (!match) return '';
+  match.click();
+  const details = document.querySelector('#networkDetails');
+  return details ? (details.textContent || '') : '';
+})()
+"@
+    if ($detailsText) {
+      try {
+        $record = $detailsText | ConvertFrom-Json
+      } catch {
+        $record = $null
+      }
+      if ($record -and $record.taskId) {
+        $delayTaskId = [string]$record.taskId
+        break
+      }
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $delayTaskId) {
+    $networkDump = Invoke-AgentBrowserEvalResult -Script @"
+(() => Array.from(document.querySelectorAll('#networkList .network-item')).slice(0, 8).map((el) => {
+  const key = el ? (el.querySelector('.key')?.textContent || '') : '';
+  const meta = el ? (el.querySelector('.meta')?.textContent || '') : '';
+  return { key: key.trim(), status: meta.trim() };
+}))()
+"@
+    $dumpJson = $networkDump | ConvertTo-Json -Compress
+    Invoke-AgentBrowser @("screenshot", $shotDelayTaskDebug) | Out-Null
+    throw "delay network.fetch record did not appear in Network panel (network=$dumpJson)"
+  }
+
+  $delayTaskIdJson = $delayTaskId | ConvertTo-Json -Compress
+  $deadline = (Get-Date).AddSeconds(6)
+  $delayTaskStatus = ""
+  while ((Get-Date) -lt $deadline) {
+    $delayTaskStatus = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const taskId = $delayTaskIdJson;
+  const meta = document.querySelector('#tasksList .tasks-item[data-id=\"' + taskId + '\"] .meta');
+  return meta ? (meta.textContent || '').trim() : '';
+})()
+"@
+    if ($delayTaskStatus) { break }
+    Start-Sleep -Milliseconds 150
+  }
+
+  if (-not $delayTaskStatus) {
+    Invoke-AgentBrowser @("screenshot", $shotDelayTaskDebug) | Out-Null
+    throw "delay taskId not found in Tasks panel (taskId=$delayTaskId)"
+  }
+
+  if ($delayTaskStatus -ne "running" -and $delayTaskStatus -ne "queued" -and $delayTaskStatus -ne "canceling") {
+    $echoLast = $null
+    try {
+      $echoLast = Invoke-RestMethod -Method Get -TimeoutSec 5 -Uri "${baseUrl}api/e2e/echo/last"
+    } catch {
+      $echoLast = $null
+    }
+    $echoLastJson = if ($echoLast) { $echoLast | ConvertTo-Json -Compress } else { "" }
+    throw "delay network.fetch task not cancellable state (taskId=$delayTaskId status=$delayTaskStatus echoLast=$echoLastJson)"
+  }
+
+  # Trigger task.cancel from inside kit iframe (uses injected FunctionKitHost.postMessage).
+  $deadline = (Get-Date).AddSeconds(6)
+  $clickedCancel = $false
+  while ((Get-Date) -lt $deadline) {
+    $clickedCancel = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('#cancelTaskButton');
+  if (!btn || btn.disabled) return false;
+  btn.click();
+  return true;
+})()
+"@
+    if ($clickedCancel) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $clickedCancel) {
+    throw "cancelTaskButton not clickable in kit iframe"
+  }
+
+  # Wait until task becomes canceled (host abort controller → network.fetch catches AbortError).
+  $deadline = (Get-Date).AddSeconds(15)
+  $canceledOk = $false
+  $sawCanceling = $false
+  $lastStatus = ""
+  while ((Get-Date) -lt $deadline) {
+    $lastStatus = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const taskId = $delayTaskIdJson;
+  const item = document.querySelector('#tasksList .tasks-item[data-id="' + taskId + '"] .meta');
+  return item ? (item.textContent || '').trim() : '';
+})()
+"@
+    if ($lastStatus -eq "canceling") { $sawCanceling = $true }
+    if ($lastStatus -eq "canceled") { $canceledOk = $true; break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $canceledOk) {
+    $taskDetailsText = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const taskId = $delayTaskIdJson;
+  const item = document.querySelector('#tasksList .tasks-item[data-id=\"' + taskId + '\"]');
+  if (item) item.click();
+  const details = document.querySelector('#tasksDetails');
+  return details ? (details.textContent || '') : '';
+})()
+"@
+    $taskDetailsJson = ""
+    try {
+      if ($taskDetailsText) {
+        $taskDetailsJson = ($taskDetailsText | ConvertFrom-Json | ConvertTo-Json -Compress)
+      }
+    } catch {
+      $taskDetailsJson = ""
+    }
+
+    $echoLast = $null
+    try {
+      $echoLast = Invoke-RestMethod -Method Get -TimeoutSec 5 -Uri "${baseUrl}api/e2e/echo/last"
+    } catch {
+      $echoLast = $null
+    }
+    $echoLastJson = if ($echoLast) { $echoLast | ConvertTo-Json -Compress } else { "" }
+
+    $cancelLogProbe = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const types = Array.from(document.querySelectorAll('#logList .log-item .type'))
+    .slice(0, 60)
+    .map((el) => (el.textContent || '').trim())
+    .filter(Boolean);
+  return {
+    hasCancel: types.includes('task.cancel'),
+    hasAck: types.includes('task.cancel.ack'),
+    head: types.slice(0, 12)
+  };
+})()
+"@
+    $cancelLogJson = $cancelLogProbe | ConvertTo-Json -Compress
+
+    Invoke-AgentBrowser @("screenshot", $shotTaskCancelDebug) | Out-Null
+    throw "task.cancel did not cancel network.fetch in time (taskId=$delayTaskId lastStatus=$lastStatus sawCanceling=$sawCanceling log=$cancelLogJson task=$taskDetailsJson echoLast=$echoLastJson)"
+  }
+
+  # DevTools: exercise Inspector filters + thread view.
+  Invoke-AgentBrowser @("click", "#tab-inspector") | Out-Null
+  Invoke-AgentBrowser @("fill", "#logFilterInput", "network.fetch") | Out-Null
+  Invoke-AgentBrowser @("check", "#threadByReplyToCheckbox") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotDevtoolsInspector) | Out-Null
+  $null = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const input = document.querySelector('#logFilterInput');
+  if (!input) return false;
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()
+"@
+  Invoke-AgentBrowser @("uncheck", "#threadByReplyToCheckbox") | Out-Null
+
+  # DevTools: Storage create/edit/delete.
+  Invoke-AgentBrowser @("click", "#tab-storage") | Out-Null
+  Invoke-AgentBrowser @("fill", "#storageNewKeyInput", "e2e.key") | Out-Null
+  Invoke-AgentBrowser @("click", "#storageCreateKeyButton") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("fill", "#storageValueEditor", '{"ok":true,"n":1}') | Out-Null
+  Invoke-AgentBrowser @("click", "#storageSaveValueButton") | Out-Null
+  Invoke-AgentBrowser @("click", "#storagePushSyncButton") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotDevtoolsStorage) | Out-Null
+  $null = Invoke-AgentBrowserEvalResult -Script "(() => { window.confirm = () => true; return true; })()"
+  Invoke-AgentBrowser @("click", "#storageDeleteKeyButton") | Out-Null
+
+  # DevTools: Network select + clear.
+  Invoke-AgentBrowser @("click", "#tab-network") | Out-Null
+  Invoke-AgentBrowser @("click", "#networkList .network-item") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotDevtoolsNetwork) | Out-Null
+  Invoke-AgentBrowser @("click", "#networkClearButton") | Out-Null
+  $netCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#networkList .network-item")).count
+  if ([int]$netCountAfterClear -ne 0) {
+    throw "network.clear did not clear Network list"
+  }
+
+  # DevTools: Files refresh + upload to FileStore.
+  Invoke-AgentBrowser @("click", "#tab-files") | Out-Null
+  Invoke-AgentBrowser @("click", "#filesRefreshButton") | Out-Null
+  $deadline = (Get-Date).AddSeconds(10)
+  $filesReady = $false
+  while ((Get-Date) -lt $deadline) {
+    $count = (Invoke-AgentBrowser @("get", "count", "#filesList .files-item")).count
+    if ([int]$count -gt 0) {
+      $filesReady = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $filesReady) {
+    throw "Files panel did not list filestore entries"
+  }
+  Invoke-AgentBrowser @("click", "#filesList .files-item") | Out-Null
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotDevtoolsFiles) | Out-Null
+
+  Invoke-AgentBrowser @("click", "#filesUploadButton") | Out-Null
+  Invoke-AgentBrowser @("upload", "#hostFilesInput", $fixturePath) | Out-Null
+  Start-Sleep -Milliseconds 800
+
+  # DevTools: Tasks selection + clear.
+  Invoke-AgentBrowser @("click", "#tab-tasks") | Out-Null
+  Invoke-AgentBrowser @("click", "#tasksSyncButton") | Out-Null
+  Start-Sleep -Milliseconds 200
+  $taskCountNow = (Invoke-AgentBrowser @("get", "count", "#tasksList .tasks-item")).count
+  if ([int]$taskCountNow -lt 1) {
+    throw "Tasks panel unexpectedly empty before clear"
+  }
+  Invoke-AgentBrowser @("click", "#tasksList .tasks-item") | Out-Null
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotDevtoolsTasks) | Out-Null
+  Invoke-AgentBrowser @("click", "#tasksClearButton") | Out-Null
+  $taskCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#tasksList .tasks-item")).count
+  if ([int]$taskCountAfterClear -ne 0) {
+    throw "tasks.clear did not clear Tasks list"
+  }
 
   Write-Host "[kit-studio] e2e: open kit bridge-debugger" -ForegroundColor Cyan
   Invoke-AgentBrowser @("select", "#kitSelect", "bridge-debugger") | Out-Null
@@ -680,6 +1184,32 @@ try {
   Invoke-AgentBrowser @("fill", "#remoteChannelsFilterInput", "bridge-debugger") | Out-Null
   Start-Sleep -Milliseconds 200
   Invoke-AgentBrowser @("screenshot", $shotRemoteAttachChannels) | Out-Null
+
+  # Remote Attach Pair Code (visual): generate a one-time code and screenshot.
+  Write-Host "[kit-studio] e2e: remote attach pair code" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("scrollintoview", "#remoteGeneratePairCodeButton") | Out-Null
+  Invoke-AgentBrowser @("click", "#remoteGeneratePairCodeButton") | Out-Null
+
+  $deadline = (Get-Date).AddSeconds(12)
+  $pairCodeReady = $false
+  while ((Get-Date) -lt $deadline) {
+    $value = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const input = document.querySelector('#remotePairCodeInput');
+  return input ? (input.value || '').trim() : '';
+})()
+"@
+    if ($value -match '^KS-[A-Z2-7]{8}$') {
+      $pairCodeReady = $true
+      break
+    }
+    Start-Sleep -Milliseconds 150
+  }
+  if (-not $pairCodeReady) {
+    throw "Remote Attach pair code did not appear"
+  }
+
+  Invoke-AgentBrowser @("screenshot", $shotRemoteAttachPairCode) | Out-Null
 
   Write-Host "[kit-studio] e2e: simulate binding.invoke" -ForegroundColor Cyan
   Invoke-AgentBrowser @("scrollintoview", "#simulateBindingInvokeButton") | Out-Null
@@ -861,6 +1391,138 @@ try {
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHooksIntercept) | Out-Null
+
+  # Topbar actions: export session/workspace, clear log, reload kit, import session.
+  Write-Host "[kit-studio] e2e: topbar export/import + reload" -ForegroundColor Cyan
+  $null = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  if (!window.__kitstudioE2E) window.__kitstudioE2E = {};
+  window.__kitstudioE2E.downloads = [];
+  if (window.__kitstudioE2E._downloadCaptureInstalled === true) return true;
+  window.__kitstudioE2E._downloadCaptureInstalled = true;
+
+  const OriginalBlob = window.Blob;
+  try {
+    window.Blob = function (parts, options) {
+      try {
+        const type = options && typeof options.type === 'string' ? options.type : '';
+        if (type.includes('application/json') && parts && parts.length && typeof parts[0] === 'string') {
+          window.__kitstudioE2E.downloads.push({ type, text: parts[0], at: Date.now() });
+        }
+      } catch {}
+      return new OriginalBlob(parts, options);
+    };
+    window.Blob.prototype = OriginalBlob.prototype;
+  } catch {}
+
+  try {
+    if (window.__kitstudioE2E._anchorClickPatched !== true) {
+      HTMLAnchorElement.prototype.click = function () { return; };
+      window.__kitstudioE2E._anchorClickPatched = true;
+    }
+  } catch {}
+
+  return true;
+})()
+"@
+
+  Invoke-AgentBrowser @("click", "#exportSessionButton") | Out-Null
+  Start-Sleep -Milliseconds 300
+  Invoke-AgentBrowser @("screenshot", $shotSessionExport) | Out-Null
+
+  $sessionB64 = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const downloads = window.__kitstudioE2E && Array.isArray(window.__kitstudioE2E.downloads) ? window.__kitstudioE2E.downloads : [];
+  const last = downloads[downloads.length - 1];
+  if (!last || typeof last.text !== 'string') return '';
+  const bytes = new TextEncoder().encode(last.text);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+})()
+"@
+  if (-not $sessionB64) {
+    throw "exportSession did not produce a downloadable JSON blob"
+  }
+
+  $sessionText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$sessionB64))
+  Set-Content -Encoding utf8 -LiteralPath $exportedSessionPath -Value $sessionText
+  $sessionJson = $sessionText | ConvertFrom-Json
+  if ($sessionJson.kind -ne "kitstudio.session" -or [int]$sessionJson.version -ne 1) {
+    throw "exportSession JSON invalid kind/version"
+  }
+
+  # Clear inspector log and ensure it's empty.
+  Invoke-AgentBrowser @("click", "#clearLogButton") | Out-Null
+  Start-Sleep -Milliseconds 200
+  $logCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#logList .log-item")).count
+  if ([int]$logCountAfterClear -ne 0) {
+    throw "clearLogButton did not clear inspector log"
+  }
+
+  # Reload current kit (sessionId should change).
+  $sessionIdBeforeReload = (Invoke-AgentBrowser @("get", "text", "#sessionId")).text
+  Invoke-AgentBrowser @("click", "#reloadKitButton") | Out-Null
+  $null = Wait-SessionReady
+  $sessionIdAfterReload = (Invoke-AgentBrowser @("get", "text", "#sessionId")).text
+  if ($sessionIdBeforeReload -and $sessionIdAfterReload -and $sessionIdBeforeReload -eq $sessionIdAfterReload) {
+    throw "reloadKitButton did not change sessionId"
+  }
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotTopbarActions) | Out-Null
+
+  # Export workspace (no token confirm expected because we cleared token at start).
+  $null = Invoke-AgentBrowserEvalResult -Script "(() => { window.__kitstudioE2E.downloads = []; return true; })()"
+  Invoke-AgentBrowser @("click", "#exportWorkspaceButton") | Out-Null
+  Start-Sleep -Milliseconds 300
+  Invoke-AgentBrowser @("screenshot", $shotWorkspaceExport) | Out-Null
+
+  $workspaceB64 = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const downloads = window.__kitstudioE2E && Array.isArray(window.__kitstudioE2E.downloads) ? window.__kitstudioE2E.downloads : [];
+  const last = downloads[downloads.length - 1];
+  if (!last || typeof last.text !== 'string') return '';
+  const bytes = new TextEncoder().encode(last.text);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+})()
+"@
+  if (-not $workspaceB64) {
+    throw "exportWorkspace did not produce a downloadable JSON blob"
+  }
+  $workspaceText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$workspaceB64))
+  Set-Content -Encoding utf8 -LiteralPath $exportedWorkspacePath -Value $workspaceText
+  $workspaceJson = $workspaceText | ConvertFrom-Json
+  if ($workspaceJson.kind -ne "kitstudio.workspace" -or [int]$workspaceJson.version -ne 1) {
+    throw "exportWorkspace JSON invalid kind/version"
+  }
+
+  # Import exported session snapshot (should enable fixture mode checkbox).
+  Invoke-AgentBrowser @("upload", "#importSessionFile", $exportedSessionPath) | Out-Null
+  $deadline = (Get-Date).AddSeconds(15)
+  $fixtureEnabled = $false
+  while ((Get-Date) -lt $deadline) {
+    $fixtureEnabled = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const cb = document.querySelector('#fixtureModeCheckbox');
+  return Boolean(cb) && cb.disabled === false && cb.checked === true;
+})()
+"@
+    if ($fixtureEnabled) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $fixtureEnabled) {
+    throw "importSession did not enable fixture mode"
+  }
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotSessionImport) | Out-Null
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", "--annotate", $shotAnnotated) | Out-Null

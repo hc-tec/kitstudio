@@ -193,6 +193,40 @@
                   aria-label="Remote attach token"
                 />
               </label>
+              <div class="rounded-md border border-input bg-background/40 p-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-medium">一次性配对码（推荐）</div>
+                  <button
+                    id="remoteGeneratePairCodeButton"
+                    type="button"
+                    class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                  >
+                    生成
+                  </button>
+                </div>
+                <div class="mt-2 flex items-center gap-2">
+                  <input
+                    id="remotePairCodeInput"
+                    class="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    type="text"
+                    readonly
+                    placeholder="KS-XXXXXXXX"
+                    aria-label="Remote attach pairing code"
+                  />
+                  <button
+                    id="remoteCopyPairCodeButton"
+                    type="button"
+                    class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                    disabled
+                  >
+                    复制
+                  </button>
+                </div>
+                <div id="remotePairCodeHint" class="hint">
+                  Android：把配对码粘贴到「KitStudio attach token」；首次会自动兑换为 bearer token（无需抄长 token / 无需抄
+                  channelId）。
+                </div>
+              </div>
               <div class="row row--tight flex-wrap">
                 <button
                   id="remoteCopySseUrlButton"

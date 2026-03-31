@@ -32,6 +32,10 @@ const elements = {
   remoteAttachModeHint: document.getElementById("remoteAttachModeHint"),
   remoteAttachAdvanced: document.getElementById("remoteAttachAdvanced"),
   remoteTokenInput: document.getElementById("remoteTokenInput"),
+  remoteGeneratePairCodeButton: document.getElementById("remoteGeneratePairCodeButton"),
+  remotePairCodeInput: document.getElementById("remotePairCodeInput"),
+  remoteCopyPairCodeButton: document.getElementById("remoteCopyPairCodeButton"),
+  remotePairCodeHint: document.getElementById("remotePairCodeHint"),
   remoteCopySseUrlButton: document.getElementById("remoteCopySseUrlButton"),
   remoteCopyPostExampleButton: document.getElementById("remoteCopyPostExampleButton"),
   remoteClearChannelButton: document.getElementById("remoteClearChannelButton"),
@@ -924,6 +928,63 @@ function getRemoteAttachPostUrl() {
   return new URL("/api/attach/envelope", window.location.origin).toString();
 }
 
+async function createRemoteAttachPairCode({ codeTtlSeconds = 600, tokenTtlSeconds = 7 * 24 * 60 * 60 } = {}) {
+  try {
+    const token = getActiveRemoteAttachToken();
+    const resp = await fetch("/api/attach/pair/code", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : null)
+      },
+      body: JSON.stringify({ codeTtlSeconds, tokenTtlSeconds })
+    });
+
+    if (!resp.ok) {
+      return { ok: false, status: resp.status };
+    }
+
+    const payload = await resp.json();
+    const code = safeText(payload?.code);
+    const expiresAtEpochMs = Number.isFinite(payload?.expiresAtEpochMs) ? payload.expiresAtEpochMs : null;
+    return { ok: payload?.ok === true && Boolean(code), code, expiresAtEpochMs };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+function setRemotePairCode(code, expiresAtEpochMs) {
+  const value = safeText(code) || null;
+  state.remoteAttach.pairCode = value;
+  state.remoteAttach.pairCodeExpiresAtEpochMs = Number.isFinite(expiresAtEpochMs) ? expiresAtEpochMs : null;
+  updateRemotePairCodeUi();
+}
+
+function updateRemotePairCodeUi() {
+  if (!elements.remotePairCodeInput || !elements.remoteCopyPairCodeButton) {
+    return;
+  }
+
+  const code = safeText(state.remoteAttach.pairCode);
+  elements.remotePairCodeInput.value = code;
+  elements.remoteCopyPairCodeButton.disabled = !code;
+
+  if (elements.remotePairCodeHint) {
+    const expiresAtEpochMs = state.remoteAttach.pairCodeExpiresAtEpochMs;
+    if (Number.isFinite(expiresAtEpochMs) && expiresAtEpochMs > Date.now()) {
+      const ms = Math.max(0, expiresAtEpochMs - Date.now());
+      const mins = Math.max(1, Math.ceil(ms / 60_000));
+      elements.remotePairCodeHint.textContent =
+        `Android：把配对码粘贴到「KitStudio attach token」；首次会自动兑换为 bearer token。` +
+        `（约 ${mins} 分钟后失效 · ${formatTime(expiresAtEpochMs)}）`;
+    } else {
+      elements.remotePairCodeHint.textContent =
+        "Android：把配对码粘贴到「KitStudio attach token」；首次会自动兑换为 bearer token（无需抄长 token / 无需抄 channelId）。";
+    }
+  }
+}
+
 const remoteAttachKitLabelCache = new Map();
 const remoteAttachKitLabelInFlight = new Set();
 
@@ -1588,11 +1649,48 @@ function initRemoteAttachControls() {
     });
   }
 
+  updateRemotePairCodeUi();
   updateRemoteAttachUi();
 
   elements.remoteConnectButton.addEventListener("click", () => void connectRemoteAttach(elements.remoteChannelInput.value));
   elements.remoteDisconnectButton.addEventListener("click", () => disconnectRemoteAttach());
   elements.remoteModeSelect.addEventListener("change", () => applyRemoteAttachMode(elements.remoteModeSelect.value, { persist: true }));
+
+  if (elements.remoteGeneratePairCodeButton) {
+    elements.remoteGeneratePairCodeButton.addEventListener("click", async () => {
+      elements.remoteGeneratePairCodeButton.disabled = true;
+      const resp = await createRemoteAttachPairCode();
+      elements.remoteGeneratePairCodeButton.disabled = false;
+      if (!resp.ok || !resp.code) {
+        if (resp.status === 401) {
+          alert("生成配对码需要 token：请先在上方填写 Remote Attach token。");
+        } else {
+          alert(`生成失败：HTTP ${resp.status || "error"}`);
+        }
+        return;
+      }
+
+      setRemotePairCode(resp.code, resp.expiresAtEpochMs);
+      const copied = await copyToClipboard(resp.code);
+      flashRemoteAttachHint(copied ? "已生成并复制配对码。" : "已生成配对码。");
+    });
+  }
+
+  if (elements.remoteCopyPairCodeButton) {
+    elements.remoteCopyPairCodeButton.addEventListener("click", async () => {
+      const code = safeText(elements.remotePairCodeInput?.value) || safeText(state.remoteAttach.pairCode);
+      if (!code) {
+        alert("请先生成配对码。");
+        return;
+      }
+      const ok = await copyToClipboard(code);
+      if (!ok) {
+        alert("复制失败。");
+        return;
+      }
+      flashRemoteAttachHint("已复制配对码。");
+    });
+  }
 
   if (elements.remoteCopySseUrlButton) {
     elements.remoteCopySseUrlButton.addEventListener("click", async () => {
@@ -1820,6 +1918,8 @@ const state = {
     status: "disconnected",
     channelId: null,
     token: null,
+    pairCode: null,
+    pairCodeExpiresAtEpochMs: null,
     connected: false,
     source: "sse",
     eventSource: null,
@@ -3763,7 +3863,7 @@ async function handleNetworkFetchRequest(envelope, payload) {
 
   const requestId = safeText(replyTo);
   if (requestId) {
-    state.inFlight.networkByRequestId[requestId] = { taskId: task.taskId, controller: null };
+    state.inFlight.networkByRequestId[requestId] = { taskId: task.taskId, controller: null, abortRequested: false };
     state.inFlight.requestIdByTaskId[task.taskId] = requestId;
   }
 
@@ -3791,6 +3891,9 @@ async function handleNetworkFetchRequest(envelope, payload) {
   const controller = new AbortController();
   if (requestId && state.inFlight.networkByRequestId[requestId]) {
     state.inFlight.networkByRequestId[requestId].controller = controller;
+    if (state.inFlight.networkByRequestId[requestId].abortRequested === true) {
+      controller.abort();
+    }
   }
 
   try {
@@ -3832,7 +3935,7 @@ async function handleNetworkFetchRequest(envelope, payload) {
     });
     renderNetworkPanel();
   } catch (error) {
-    const isCanceled = error?.name === "AbortError";
+    const isCanceled = error?.name === "AbortError" || controller.signal.aborted === true;
     const code = safeText(error?.code) || (isCanceled ? "task_canceled" : "network_fetch_io_error");
     const message = isCanceled ? "network.fetch canceled." : String(error?.message || error || "network.fetch failed.");
 
@@ -4104,8 +4207,13 @@ function handleTaskCancelRequest(envelope, payload) {
   });
 
   const requestId = state.inFlight.requestIdByTaskId[taskId];
-  if (requestId && state.inFlight.networkByRequestId[requestId]?.controller) {
-    state.inFlight.networkByRequestId[requestId].controller.abort();
+  const inFlight = requestId ? state.inFlight.networkByRequestId[requestId] : null;
+  if (inFlight) {
+    if (inFlight.controller) {
+      inFlight.controller.abort();
+    } else {
+      inFlight.abortRequested = true;
+    }
   }
 
   postToKit(buildHostEnvelope("task.cancel.ack", { ok: true, taskId }, { replyTo }));

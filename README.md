@@ -49,21 +49,24 @@ npm run electron
 
 ## Remote Attach（HTTP/SSE）
 
-- 左侧 `Remote Attach` 输入 `channel` 并连接后，会通过 SSE 订阅：`GET /api/attach/stream?channelId=<channel>`
+- 左侧 `Remote Attach`：`channel` 可留空直接连接（会自动选择最近活跃 channel，或展开 Channels 列表引导你选择）。
+- 连接后会通过 SSE 订阅：`GET /api/attach/stream?channelId=<channel>`
 - 连接时会自动拉取最近 history（limit=200），并按 `eventId` 去重；日志时间戳使用 `receivedAtEpochMs`（更贴近真实发生时间）。
 - Remote Attach `mode`：
   - `抓包（只看）`：只写入 Inspector
   - `镜像（kit→remote）`：把本地 kit 的 `ui->host/host->ui` 写入 channel（供远端订阅）
   - `桥接（kit↔remote）`：在镜像基础上，把 remote 的 `host->ui` 注入到当前 kit
   - `Remote Host`：绕过本地 Host Simulator（除 `bridge.ready` 外不再响应），由远端宿主负责回包
-- 外部宿主可推送 envelopes：`POST /api/attach/envelope`（body: `{ channelId, direction, envelope }`）
+- 外部宿主可推送 envelopes：`POST /api/attach/envelope`
+  - body 最少：`{ origin, clientId, direction, envelope }`（`channelId` 可省略：会按 `origin/clientId/envelope.kitId` 自动推导）
+- Pair Code（一次性配对码，推荐）：DevTools「高级 / Channels」点击「生成」得到 `KS-XXXXXXXX`，粘贴到 Android 的 `KitStudio attach token`，会自动兑换为 bearer token（write scope），避免手抄长 token。
 - Channels 工具：
   - 列表：`GET /api/attach/channels`
   - 清空：`DELETE /api/attach/channel?channelId=<channel>`
   - UI 侧「高级 / Channels」支持：复制 SSE URL / 复制 POST 示例 / 导出当前 channel history（JSON）
   - 导入：工具栏「导入会话」也支持导入 `kind=kitstudio.attach.channel`（会把 `events[]` 转成 Inspector log，并尝试打开对应 kit）
 - 安全（可选）：
-  - token：在 `kitstudio.config.json` 配置 `attach.token`（或 env `KITSTUDIO_ATTACH_TOKEN`）；UI「高级 / Channels」可填写 token 用于 SSE/fetch/curl 示例。
+  - token（admin）：在 `kitstudio.config.json` 配置 `attach.token`（或 env `KITSTUDIO_ATTACH_TOKEN`）；UI「高级 / Channels」可填写 token 用于 SSE/fetch/curl 示例。
   - allowlist：在 `kitstudio.config.json` 配置 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）。
 - 版本标识：`GET /api/health` 会输出 `version/gitCommit`，并在 UI 顶部显示短 commit（用于排查“旧 server 常驻”）。
 
@@ -98,13 +101,19 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - 为避免 Windows PowerShell 捕获输出导致 agent-browser daemon 首次启动卡住，脚本内部通过 `cmd.exe` 重定向输出文件来读取 `--json` 结果（详见 `e2e/logs/`，已忽略）。
 - kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
 - agent-browser 版本默认固定为 `0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 因上游版本缺失报 `ETARGET`。
-- 若 `39001` 端口已有旧 KitStudio 常驻（但缺少新 endpoint），脚本会探测 `GET /api/attach/history` 并自动重启旧进程（仅匹配 `node ... src\\server.mjs`）。
+- 若 `39001` 端口已有旧 KitStudio 常驻（但缺少新 endpoint），脚本会探测 `GET /api/attach/history` / `GET /api/kit-packages` / `GET /api/e2e/delay?ms=0` 并自动重启旧进程（仅匹配 `node ... src\\server.mjs`）。
+- 若 `kitstudio.config.json` 的 `host` 为 `0.0.0.0`（对外监听），E2E 会自动用 `127.0.0.1` 作为浏览器访问地址；需要指定其他地址时可设置 env `KITSTUDIO_CLIENT_HOST`（例如 `100.109.100.33`）。
 - `scripts/e2e.ps1` 含中文提示，需以 UTF-8 BOM 保存以兼容 Windows PowerShell（仓库内已处理）。
 - 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser@0.23.0 install`
 - 当前覆盖：
-  - `file-upload-lab`：`files.pick` + `network.fetch(bodyRef)`
+  - UI：Light/Dark 主题切换；Runner 视角/缩放/键盘 mock；Workspace 导入/导出；Packages（Catalog/ZIP 复制、filter）
+  - Host Simulator：权限 revoke/grant + sync；context editor sync/reset
+  - `file-upload-lab`：`settings.open` / `storage.get/set` / `files.pick` / `network.fetch(bodyRef)`（`/api/e2e/echo`）
+  - `task.cancel`：对慢 `network.fetch`（`/api/e2e/delay`）发起取消，断言任务进入 `canceled`
+  - DevTools Panels：Inspector/Storage/Network/Files/Tasks（含清空/同步/导出会话/导入会话/Reload Kit）
+  - Remote Attach：连接/Channels 列表/一次性 Pair Code
   - `bridge-debugger`：模拟 `binding.invoke`
-  - `ime-hooks`：`input.observe.best_effort` + `send.intercept.ime_action`（含 intent→result→宿主落地）
+  - `ime-hooks`：`input.observe.best_effort` + `send.intercept.ime_action`（intent→result→宿主落地）
 - 截图输出：`e2e/screenshots/kitstudio-e2e*.png`（包含 `kitstudio-e2e-99-annotated.png` 的可视化标注截图）
 
 ## 默认挂载
@@ -133,6 +142,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 ## 文档
 
 - `docs/ARCHITECTURE.md`
+- `docs/ANDROID_REMOTE_ATTACH_ACCEPTANCE.md`
 - `TODO.md`
 - `PROGRESS.md`
 

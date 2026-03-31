@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T20:12:03+08:00
+> 更新时间：2026-04-01T07:22:45+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -38,7 +38,11 @@
   - [x] `files.pick`：桌面文件选择 + FileStore（`bodyRef.fileId`）
 - [x] Tasks 面板：
   - [x] `task.update` / `tasks.sync` / `task.cancel` 可视化 + 可取消 `network.fetch`
-- [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖 `file-upload-lab` 的 `files.pick` + `network.fetch bodyRef` 闭环（脚本：`scripts/e2e.ps1`）
+- [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖核心 UI/功能的“视觉 E2E”（脚本：`scripts/e2e.ps1`）
+  - `file-upload-lab`：`settings.open` / `storage.get/set` / `files.pick` / `network.fetch bodyRef`（`/api/e2e/echo`）
+  - `task.cancel`：慢 `network.fetch`（`/api/e2e/delay`）→ canceled（kit 内「取消任务」按钮触发）
+  - DevTools Panels：Inspector/Storage/Network/Files/Tasks
+  - Topbar：导出/导入会话、导出工作区、Reload Kit
 - [x] E2E 扩展：覆盖 `bridge-debugger` 的 `binding.invoke` 与 `ime-hooks` 的 observe/intercept，并产出多张截图（含 `--annotate`）
 - [x] Runner 视角预设：IME 面板/Inline + 桌面自适应（用于“输入法功能件”尺度验收）
 - [x] Runner 设备预览：中间增加“假手机屏幕”，并把 IME 面板 viewport 锚定到屏幕底部（更贴近真实宿主）
@@ -48,6 +52,13 @@
   - [x] `input.observe.best_effort.*`：启用后对 Target Input 变更做节流 `context.sync` 推送（best-effort）
   - [x] `composer.*` → `composer.state.sync`（保持 editable/composer 链路可用）
   - [x] 宿主主动事件：提供按钮模拟 `binding.invoke` 与 `send.intercept.ime_action.intent`（用于 bridge-debugger/拦截器调试）
+- [ ] Host Simulator：支持“下载中心/商店 UI 做成 Store Kit”的特权管理接口（用于开发/回放）
+  - 需求文档：`../../../function-kits/store/DOWNLOAD_CENTER_AS_KIT.md`
+  - [ ] `kits.sync.request` / `kits.sync`（已安装/内置 kits 列表 + enabled/pinned/permissions 摘要）
+  - [ ] `kits.install`（from url/fileId/catalog）→ task + 进度模拟 + 安装完成后触发 `kits.sync`
+  - [ ] `kits.uninstall` / `kits.settings.update`（enabled/pinned/permissionOverrides）
+  - [ ] （可选）`catalog.*`（sources/get/set/refresh/sync）：用于模拟多目录源与错误态
+  - [ ] （P1）`files.download` + `files.getUrl`：把远程图标/截图下载到 FileStore 并给 kit 返回“可在 iframe 内加载的本地 URL”（对齐 Android WebView 的“禁止外网资源加载”模型）
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 
@@ -108,7 +119,7 @@
   - [x] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入（`kitstudio.config.json`）
   - [ ] 输入法宿主接线鉴权：
     - [x] token（可选）：`kitstudio.config.json attach.token` / env `KITSTUDIO_ATTACH_TOKEN`
-    - [ ] 一次性 code（待做）
+    - [x] 一次性 code（Pair Code）：DevTools 生成 `KS-XXXXXXXX` → Android 兑换为 write-scope pairing token（`/api/attach/pair/code` + `/api/attach/pair/claim`）
     - [ ] 本机回环限制（待做）
   - [ ] 最小权限：Remote Host 模式默认禁用，需显式开启并提示风险
 

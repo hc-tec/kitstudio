@@ -1,6 +1,6 @@
 import http from "node:http";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import fs from "node:fs";
@@ -15,15 +15,23 @@ const KIT_PACKAGES_DIR = path.join(DATA_ROOT, "kit-packages");
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const ATTACH_EVENT_LIMIT = 600;
+const ATTACH_PAIR_CODE_TTL_SECONDS = 10 * 60;
+const ATTACH_PAIR_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
+const ATTACH_PAIR_CODE_MAX = 200;
+const ATTACH_PAIR_TOKEN_MAX = 200;
 const KIT_PACKAGE_MAX_BYTES = 96 * 1024 * 1024;
 const SERVER_STARTED_AT_EPOCH_MS = Date.now();
 const SERVER_STARTED_AT_ISO = new Date(SERVER_STARTED_AT_EPOCH_MS).toISOString();
+
+const ATTACH_AUTH_CTX_KEY = "__kitstudioAttachAuth";
 
 let fileIndex = {};
 let lastE2EEcho = null;
 let attachEventSeq = 0;
 const attachEventsByChannel = new Map();
 const attachClients = new Set();
+const attachPairCodes = new Map();
+const attachPairTokens = new Map();
 const kitPackageBuilds = new Map();
 let serverMeta = { name: "kit-studio", version: null, gitCommit: null };
 
@@ -533,6 +541,92 @@ function nextId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
+function clampNumber(value, min, max) {
+  if (!Number.isFinite(value)) {
+    return min;
+  }
+  return Math.min(max, Math.max(min, value));
+}
+
+function randomBase32(length) {
+  const count = clampNumber(Number(length) || 0, 1, 64);
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bytes = randomBytes(count);
+  let out = "";
+  for (let i = 0; i < count; i += 1) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+function normalizeAttachPairCode(value) {
+  const raw = safeText(value);
+  if (!raw) {
+    return null;
+  }
+  const normalized = raw.toUpperCase().replace(/\s+/g, "");
+  const match = normalized.match(/^KS-?([A-Z2-7]{8})$/);
+  if (!match) {
+    return null;
+  }
+  return `KS-${match[1]}`;
+}
+
+function createAttachPairCode() {
+  return `KS-${randomBase32(8)}`;
+}
+
+function createAttachPairToken() {
+  return `ksp_${randomBytes(24).toString("hex")}`;
+}
+
+function pruneAttachPairSecrets(nowEpochMs = Date.now()) {
+  for (const [code, entry] of attachPairCodes.entries()) {
+    const expiresAtEpochMs = Number.isFinite(entry?.expiresAtEpochMs) ? entry.expiresAtEpochMs : 0;
+    if (!expiresAtEpochMs || expiresAtEpochMs <= nowEpochMs) {
+      attachPairCodes.delete(code);
+    }
+  }
+  for (const [token, entry] of attachPairTokens.entries()) {
+    const expiresAtEpochMs = Number.isFinite(entry?.expiresAtEpochMs) ? entry.expiresAtEpochMs : 0;
+    if (!expiresAtEpochMs || expiresAtEpochMs <= nowEpochMs) {
+      attachPairTokens.delete(token);
+    }
+  }
+  while (attachPairCodes.size > ATTACH_PAIR_CODE_MAX) {
+    const key = attachPairCodes.keys().next().value;
+    if (!key) {
+      break;
+    }
+    attachPairCodes.delete(key);
+  }
+  while (attachPairTokens.size > ATTACH_PAIR_TOKEN_MAX) {
+    const key = attachPairTokens.keys().next().value;
+    if (!key) {
+      break;
+    }
+    attachPairTokens.delete(key);
+  }
+}
+
+function getValidAttachPairToken(token) {
+  const raw = safeText(token);
+  if (!raw) {
+    return null;
+  }
+  pruneAttachPairSecrets();
+  const entry = attachPairTokens.get(raw);
+  if (!entry) {
+    return null;
+  }
+  const expiresAtEpochMs = Number.isFinite(entry?.expiresAtEpochMs) ? entry.expiresAtEpochMs : 0;
+  if (!expiresAtEpochMs || expiresAtEpochMs <= Date.now()) {
+    attachPairTokens.delete(raw);
+    return null;
+  }
+  return entry;
+}
+
 function inferEnvelopeDirection(envelope) {
   if (!envelope || typeof envelope !== "object") {
     return null;
@@ -600,14 +694,35 @@ function getAttachTokenFromRequest(req, url) {
   return null;
 }
 
-function requireAttachAuth({ config, req, res, url }) {
+function getAttachAuthContext({ config, req, url, scope = "admin" }) {
   const expected = safeText(config?.attach?.token);
   if (!expected) {
-    return true;
+    return { ok: true, kind: "open", token: null, pair: null };
   }
 
   const actual = getAttachTokenFromRequest(req, url);
   if (actual && actual === expected) {
+    return { ok: true, kind: "admin", token: actual, pair: null };
+  }
+
+  if (scope === "write") {
+    const pair = getValidAttachPairToken(actual);
+    if (pair) {
+      return { ok: true, kind: "pair", token: actual, pair };
+    }
+  }
+
+  return { ok: false, kind: "unauthorized", token: actual || null, pair: null };
+}
+
+function requireAttachAuth({ config, req, res, url, scope = "admin" }) {
+  const ctx = getAttachAuthContext({ config, req, url, scope });
+  if (ctx.ok) {
+    try {
+      req[ATTACH_AUTH_CTX_KEY] = ctx;
+    } catch {
+      // ignore
+    }
     return true;
   }
 
@@ -615,7 +730,7 @@ function requireAttachAuth({ config, req, res, url }) {
     ok: false,
     error: {
       code: "attach_unauthorized",
-      message: "attach endpoint requires a valid token.",
+      message: scope === "write" ? "attach endpoint requires a valid token (or a pairing token)." : "attach endpoint requires a valid token.",
       retryable: false
     }
   });
@@ -1050,7 +1165,13 @@ const server = http.createServer(async (req, res) => {
         clients: attachClients.size,
         seq: attachEventSeq,
         eventLimit: ATTACH_EVENT_LIMIT,
-        authRequired: Boolean(config.attach.token)
+        authRequired: Boolean(config.attach.token),
+        pairing: {
+          codes: attachPairCodes.size,
+          tokens: attachPairTokens.size,
+          codeTtlSeconds: ATTACH_PAIR_CODE_TTL_SECONDS,
+          tokenTtlSeconds: ATTACH_PAIR_TOKEN_TTL_SECONDS
+        }
       },
       capabilities: {
         allow: config.capabilities?.allow || null,
@@ -1059,8 +1180,141 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (pathname === "/api/attach/pair/code" && req.method === "POST") {
+    if (!requireAttachAuth({ config, req, res, url, scope: "admin" })) {
+      return;
+    }
+
+    pruneAttachPairSecrets();
+
+    try {
+      const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
+      const codeTtlSecondsRaw = Number.parseInt(safeText(body?.codeTtlSeconds), 10);
+      const tokenTtlSecondsRaw = Number.parseInt(safeText(body?.tokenTtlSeconds), 10);
+      const codeTtlSeconds = Number.isFinite(codeTtlSecondsRaw)
+        ? clampNumber(codeTtlSecondsRaw, 60, 60 * 60)
+        : ATTACH_PAIR_CODE_TTL_SECONDS;
+      const tokenTtlSeconds = Number.isFinite(tokenTtlSecondsRaw)
+        ? clampNumber(tokenTtlSecondsRaw, 5 * 60, 30 * 24 * 60 * 60)
+        : ATTACH_PAIR_TOKEN_TTL_SECONDS;
+
+      let code = null;
+      for (let i = 0; i < 8; i += 1) {
+        const candidate = createAttachPairCode();
+        if (!attachPairCodes.has(candidate)) {
+          code = candidate;
+          break;
+        }
+      }
+      if (!code) {
+        return sendJson(res, 500, {
+          ok: false,
+          error: { code: "attach_pair_code_failed", message: "Failed to generate pairing code.", retryable: true }
+        });
+      }
+
+      const nowEpochMs = Date.now();
+      const expiresAtEpochMs = nowEpochMs + codeTtlSeconds * 1000;
+      attachPairCodes.set(code, {
+        code,
+        createdAtEpochMs: nowEpochMs,
+        expiresAtEpochMs,
+        tokenTtlSeconds
+      });
+      pruneAttachPairSecrets();
+
+      return sendJson(res, 200, {
+        ok: true,
+        code,
+        expiresAtEpochMs,
+        expiresAt: new Date(expiresAtEpochMs).toISOString(),
+        codeTtlSeconds,
+        tokenTtlSeconds
+      });
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "attach_invalid_request",
+          message: String(error?.message || error || "invalid request"),
+          retryable: false
+        }
+      });
+    }
+  }
+
+  if (pathname === "/api/attach/pair/claim" && req.method === "POST") {
+    pruneAttachPairSecrets();
+
+    try {
+      const body = await readJsonBody(req, { maxBytes: 32 * 1024 });
+      const code = normalizeAttachPairCode(body?.code);
+      if (!code) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: { code: "attach_invalid_pair_code", message: "pair.claim requires a valid code.", retryable: false }
+        });
+      }
+
+      const entry = attachPairCodes.get(code);
+      if (!entry) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: { code: "attach_pair_code_not_found", message: "pairing code not found (expired or used).", retryable: false }
+        });
+      }
+
+      const nowEpochMs = Date.now();
+      const expiresAtEpochMs = Number.isFinite(entry?.expiresAtEpochMs) ? entry.expiresAtEpochMs : 0;
+      if (!expiresAtEpochMs || expiresAtEpochMs <= nowEpochMs) {
+        attachPairCodes.delete(code);
+        return sendJson(res, 404, {
+          ok: false,
+          error: { code: "attach_pair_code_expired", message: "pairing code expired.", retryable: false }
+        });
+      }
+
+      attachPairCodes.delete(code);
+
+      const origin = safeText(body?.origin) || null;
+      const clientId = safeText(body?.clientId) || null;
+
+      const token = createAttachPairToken();
+      const tokenTtlSeconds = clampNumber(Number(entry?.tokenTtlSeconds) || ATTACH_PAIR_TOKEN_TTL_SECONDS, 5 * 60, 30 * 24 * 60 * 60);
+      const tokenExpiresAtEpochMs = nowEpochMs + tokenTtlSeconds * 1000;
+      attachPairTokens.set(token, {
+        token,
+        createdAtEpochMs: nowEpochMs,
+        expiresAtEpochMs: tokenExpiresAtEpochMs,
+        origin,
+        clientId,
+        scope: "write"
+      });
+      pruneAttachPairSecrets();
+
+      return sendJson(res, 200, {
+        ok: true,
+        token,
+        scope: "write",
+        expiresAtEpochMs: tokenExpiresAtEpochMs,
+        expiresAt: new Date(tokenExpiresAtEpochMs).toISOString(),
+        origin,
+        clientId
+      });
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "attach_invalid_request",
+          message: String(error?.message || error || "invalid request"),
+          retryable: false
+        }
+      });
+    }
+  }
+
   if (pathname === "/api/attach/history" && req.method === "GET") {
-    if (!requireAttachAuth({ config, req, res, url })) {
+    if (!requireAttachAuth({ config, req, res, url, scope: "admin" })) {
       return;
     }
     const channelId = normalizeAttachChannelId(url.searchParams.get("channelId"));
@@ -1072,7 +1326,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/channels" && req.method === "GET") {
-    if (!requireAttachAuth({ config, req, res, url })) {
+    if (!requireAttachAuth({ config, req, res, url, scope: "admin" })) {
       return;
     }
     const limitRaw = Number.parseInt(url.searchParams.get("limit") || "50", 10);
@@ -1104,7 +1358,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/channel" && req.method === "DELETE") {
-    if (!requireAttachAuth({ config, req, res, url })) {
+    if (!requireAttachAuth({ config, req, res, url, scope: "admin" })) {
       return;
     }
     const channelId = normalizeAttachChannelId(url.searchParams.get("channelId"));
@@ -1127,7 +1381,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/stream" && req.method === "GET") {
-    if (!requireAttachAuth({ config, req, res, url })) {
+    if (!requireAttachAuth({ config, req, res, url, scope: "admin" })) {
       return;
     }
     const channelId = normalizeAttachChannelId(url.searchParams.get("channelId")) || null;
@@ -1161,7 +1415,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/attach/envelope" && req.method === "POST") {
-    if (!requireAttachAuth({ config, req, res, url })) {
+    if (!requireAttachAuth({ config, req, res, url, scope: "write" })) {
       return;
     }
     try {
@@ -1180,6 +1434,34 @@ const server = http.createServer(async (req, res) => {
 
       const origin = safeText(body.origin) || null;
       const clientId = safeText(body.clientId) || null;
+
+      const authCtx = req?.[ATTACH_AUTH_CTX_KEY];
+      if (authCtx?.kind === "pair") {
+        if (!origin || !clientId) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: {
+              code: "attach_pair_token_requires_identity",
+              message: "pairing token requires origin and clientId in request body.",
+              retryable: false
+            }
+          });
+        }
+        const boundOrigin = safeText(authCtx?.pair?.origin) || null;
+        const boundClientId = safeText(authCtx?.pair?.clientId) || null;
+        if (boundOrigin && boundOrigin !== origin) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: { code: "attach_pair_token_origin_mismatch", message: "pairing token origin mismatch.", retryable: false }
+          });
+        }
+        if (boundClientId && boundClientId !== clientId) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: { code: "attach_pair_token_client_mismatch", message: "pairing token clientId mismatch.", retryable: false }
+          });
+        }
+      }
 
       let channelId = normalizeAttachChannelId(body.channelId) || normalizeAttachChannelId(url.searchParams.get("channelId"));
       if (!channelId) {
@@ -1287,6 +1569,40 @@ const server = http.createServer(async (req, res) => {
         error: {
           code: "e2e_echo_failed",
           message: String(error?.message || error || "e2e echo failed"),
+          retryable: false
+        }
+      });
+    }
+  }
+
+  if (pathname === "/api/e2e/delay") {
+    const msRaw = Number.parseInt(url.searchParams.get("ms") || "", 10);
+    const delayMs = Number.isFinite(msRaw) ? clampNumber(msRaw, 0, 20000) : 2500;
+    const headerContentType = req.headers["content-type"];
+    const contentType = safeText(Array.isArray(headerContentType) ? headerContentType[0] : headerContentType) || null;
+    try {
+      const body = await readRequestBody(req, { maxBytes: MAX_FILE_BYTES });
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      lastE2EEcho = {
+        at: new Date().toISOString(),
+        method: req.method || "GET",
+        contentType,
+        bodyBytes: body.length,
+        delayedMs: delayMs
+      };
+      return sendJson(res, 200, {
+        ok: true,
+        delayedMs: delayMs,
+        method: req.method || "GET",
+        contentType,
+        bodyBytes: body.length
+      });
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "e2e_delay_failed",
+          message: String(error?.message || error || "e2e delay failed"),
           retryable: false
         }
       });

@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T20:12:03+08:00  
+> 更新时间：2026-04-01T07:22:45+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -202,3 +202,32 @@
   - 代码与文档：`src/server.mjs`、`README.md`
 
 - E2E 脚本修正：`Stop-KitStudioServerOnPort` 的 kit-studio 进程识别改为匹配 `src\\server.mjs`（PowerShell 字符串无需 `\\\\`），避免误判导致无法自动重启旧 server：`scripts/e2e.ps1`
+
+## 2026-04-01
+
+- Remote Attach（一次性配对码 Pair Code，降低真机接线门槛）：
+  - server：新增
+    - `POST /api/attach/pair/code`：生成 `KS-XXXXXXXX`（可选 `codeTtlSeconds/tokenTtlSeconds`；若配置了 `attach.token` 则需 admin token）
+    - `POST /api/attach/pair/claim`：兑换为 write-scope pairing token（绑定 `origin/clientId`，避免复制长 token）
+    - 鉴权分级：`/api/attach/envelope` 允许 pairing token（write）；`history/stream/channels/delete` 仍需 admin token：`src/server.mjs`
+  - DevTools UI：Remote Attach 高级区新增「一次性配对码」卡片（生成/复制/到期提示），并保持 shadcn/ui tokens + Light/Dark/System：`web/index.html`、`web/app.js`
+  - Android（fcitx5-android）：`KitStudio attach token` 支持直接粘贴 `KS-XXXXXXXX`，自动调用 `/api/attach/pair/claim` 兑换并写回 prefs（后续走 bearer token）：`TODO/ime-research/repos/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/functionkit/FunctionKitKitStudioRemoteAttach.kt`
+  - E2E（视觉）：新增配对码截图：`e2e/screenshots/kitstudio-e2e-03d-remote-attach-pair-code.png`；脚本：`scripts/e2e.ps1`
+  - Doc：补齐「Android 真机 Remote Attach 验收」手册：`docs/ANDROID_REMOTE_ATTACH_ACCEPTANCE.md`
+  - 关键准则（ui-ux-pro-max）：Forms & Feedback（自动复制+到期提示）、信息层级（高级区收纳）、Accessibility（focus ring/可键盘操作）。
+
+- E2E（agent-browser / 视觉）修复：当 `kitstudio.config.json` 里 `host=0.0.0.0`（对外监听）时，浏览器/健康检查不能用 `http://0.0.0.0:...` 访问。
+  - 脚本：`scripts/e2e.ps1` 现在区分 `KITSTUDIO_HOST`（listen）与 `KITSTUDIO_CLIENT_HOST`（browser），并在 `clientHost=0.0.0.0` 时自动回退到 `127.0.0.1`。
+  - 证据（E2E PASS 截图）：`e2e/screenshots/kitstudio-e2e-01-home.png`、`e2e/screenshots/kitstudio-e2e-02-file-upload-lab.png`、`e2e/screenshots/kitstudio-e2e-03-bridge-debugger.png`、`e2e/screenshots/kitstudio-e2e-99-annotated.png`
+
+- E2E：补齐 `task.cancel` 的真实取消链路（可视化 + 自动断言）。
+  - server：新增 `GET/POST /api/e2e/delay?ms=...`（制造慢响应，支撑取消验收）：`src/server.mjs`
+  - Host Simulator：`task.cancel` 支持“抢跑取消”（controller 未就绪时记录 `abortRequested`，controller 建立后立即 abort），并把 `controller.signal.aborted` 视作 canceled：`web/app.js`
+  - kit（file-upload-lab）：新增「取消任务」按钮，监听 `task.update` 自动记录最新 `network.fetch` taskId，并通过注入的 `FunctionKitHost.postMessage` 发送 `task.cancel`：`TODO/function-kits/file-upload-lab/ui/app/index.html`、`TODO/function-kits/file-upload-lab/ui/app/main.js`
+  - E2E：
+    - 旧 server 探测/自动重启条件加入 `/api/e2e/delay?ms=0`（避免“旧常驻 server 缺少新 endpoint”导致假通过/误判）：`scripts/e2e.ps1`
+    - 用 DevTools Network 列表（按 URL）定位 delay 对应的 taskId；然后点击 kit 内「取消任务」触发取消（agent-browser `eval` 不支持在 iframe 上下文执行）：`scripts/e2e.ps1`
+    - 覆盖 JS `confirm()` 自动返回 true，避免 Storage 删除 key 的 confirm 阻塞自动化：`scripts/e2e.ps1`
+  - 证据（E2E PASS 截图）：
+    - DevTools：`e2e/screenshots/kitstudio-e2e-02a-devtools-inspector.png`、`e2e/screenshots/kitstudio-e2e-02b-devtools-storage.png`、`e2e/screenshots/kitstudio-e2e-02c-devtools-network.png`、`e2e/screenshots/kitstudio-e2e-02d-devtools-files.png`、`e2e/screenshots/kitstudio-e2e-02e-devtools-tasks.png`
+    - Topbar/Workspace/Session：`e2e/screenshots/kitstudio-e2e-02f-session-export.png`、`e2e/screenshots/kitstudio-e2e-02g-session-import.png`、`e2e/screenshots/kitstudio-e2e-02h-workspace-export.png`、`e2e/screenshots/kitstudio-e2e-02i-topbar-actions.png`
