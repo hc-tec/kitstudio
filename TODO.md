@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:44:55+08:00
+> 更新时间：2026-03-31T14:24:31+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -61,6 +61,9 @@
   - [x] 镜像输出：本地 kit 的 `ui->host/host->ui` 会写入 channel（origin=kitstudio:devtools，避免自回环）
   - [x] Channels 管理与导出：`GET /api/attach/channels`、`DELETE /api/attach/channel`、UI 高级区（复制 URL/导出 channel）
   - [ ] Android/Windows 宿主可把 envelopes 推到 KitStudio（WebSocket/HTTP）
+    - [x] Android（fcitx5-android）：HTTP push（可开关 + baseUrl/token prefs，`POST /api/attach/envelope`）
+    - [ ] Android 真机验收：Remote Attach 实时抓包 + 截图留证（agent-browser `screenshot --annotate`）
+    - [ ] Windows（WebView2）：待做
   - [ ] KitStudio 可作为“桥接抓包中心”
 - [ ] 安全模型补齐：
   - [x] Electron 安全护栏：阻止远程导航/弹窗/权限请求；限制 http(s) 仅允许 devtools origin

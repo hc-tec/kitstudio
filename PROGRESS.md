@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T05:44:55+08:00  
+> 更新时间：2026-03-31T14:24:31+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -142,3 +142,12 @@
   - 关键落点：`src/electron/main.mjs`、`web/app.js`
 
 - Roadmap：补齐 Phase 3（真机闭环/项目化/可发布）的 TODO 清单：`TODO.md`
+
+- Android Host Adapter（fcitx5-android → KitStudio Remote Attach）：
+  - 已落地：在 Android 宿主侧增加可开关的 HTTP transport，把 UI↔Host envelopes 推送到 KitStudio：`POST /api/attach/envelope`（带 `origin/clientId/channelId`，可选 `Authorization: Bearer ...`）。
+  - 配置入口：Android 设置 → Function Kit → `Enable KitStudio Remote Attach` / `KitStudio base URL` / `KitStudio attach token`。
+  - channelId 约定：`android:<kitId>@<clientId8>`（clientId 为安装级 UUID，首 8 位用于 channelId；完整 clientId 作为 attach allowlist 的 `clientId`）。
+  - 代码位置：
+    - transport：`TODO/ime-research/repos/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/functionkit/FunctionKitKitStudioRemoteAttach.kt`
+    - hooks：`FunctionKitWebViewHost.dispatchEnvelope`（host→ui）+ `FunctionKitWindow.handleUiEnvelope`（ui→host）
+  - 下一步：真机验收（启用 prefs + `adb reverse tcp:39001 tcp:39001` 或 LAN/Tailscale URL），KitStudio Remote Attach 收到 `origin=fcitx5-android` 事件并截图留证（agent-browser `screenshot --annotate`）。
