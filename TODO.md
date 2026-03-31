@@ -103,6 +103,7 @@
       - [ ] 接口规范：`../../../function-kits/KIT_CATALOG_SPEC.md`
     - [ ] UI：提供每个 kit 的 Install URL（可复制；可选二维码），用于手机端粘贴到 Android 下载中心
     - [ ] 验收：Android（fcitx5-android，含下载中心版本）可通过 URL 安装并打开 kit；Remote Attach 仍可抓包
+    - [ ] （可选）发布助手：一键把某个 kit 打成 zip + 生成 store entry（`store-index.json` 所需字段）并创建 PR 到公共商店仓库（对接：`../../../function-kits/store/STORE_PLAN.md`）
 - [ ] 安全与隔离：
   - [x] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入（`kitstudio.config.json`）
   - [ ] 输入法宿主接线鉴权：
