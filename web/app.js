@@ -36,6 +36,12 @@ const elements = {
   remoteRefreshChannelsButton: document.getElementById("remoteRefreshChannelsButton"),
   remoteChannelsFilterInput: document.getElementById("remoteChannelsFilterInput"),
   remoteChannelsList: document.getElementById("remoteChannelsList"),
+  packagesRefreshButton: document.getElementById("packagesRefreshButton"),
+  packagesCopyCatalogUrlButton: document.getElementById("packagesCopyCatalogUrlButton"),
+  packagesCatalogUrl: document.getElementById("packagesCatalogUrl"),
+  packagesFilterInput: document.getElementById("packagesFilterInput"),
+  packagesStatus: document.getElementById("packagesStatus"),
+  packagesList: document.getElementById("packagesList"),
   permissionsList: document.getElementById("permissionsList"),
   grantAllButton: document.getElementById("grantAllButton"),
   revokeAllButton: document.getElementById("revokeAllButton"),
@@ -1098,6 +1104,174 @@ async function refreshRemoteAttachChannels() {
   renderRemoteAttachChannelsList();
 }
 
+function kitPackagesBaseUrl() {
+  return new URL("/api/kit-packages/", window.location.origin);
+}
+
+function kitPackagesCatalogUrl() {
+  return new URL("/api/kit-packages", window.location.origin).toString();
+}
+
+function kitPackageZipUrl(kitId) {
+  const resolvedKitId = safeText(kitId);
+  if (!resolvedKitId) {
+    return null;
+  }
+  return new URL(`${encodeURIComponent(resolvedKitId)}.zip`, kitPackagesBaseUrl()).toString();
+}
+
+function formatBytes(bytes) {
+  const value = Number.isFinite(bytes) ? bytes : 0;
+  const abs = Math.abs(value);
+  if (abs < 1024) {
+    return `${value} B`;
+  }
+  if (abs < 1024 * 1024) {
+    return `${(value / 1024).toFixed(1)} KB`;
+  }
+  if (abs < 1024 * 1024 * 1024) {
+    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function setPackagesStatus(status, { error = null } = {}) {
+  state.packages.status = safeText(status) || "idle";
+  state.packages.lastError = safeText(error) || null;
+  updatePackagesUi();
+}
+
+function updatePackagesUi() {
+  if (elements.packagesCatalogUrl) {
+    elements.packagesCatalogUrl.textContent = kitPackagesCatalogUrl();
+  }
+
+  if (elements.packagesStatus) {
+    const status = safeText(state.packages.status) || "idle";
+    if (status === "loading") {
+      elements.packagesStatus.textContent = "加载中…";
+    } else if (status === "error") {
+      elements.packagesStatus.textContent = `加载失败：${safeText(state.packages.lastError) || "unknown"}`;
+    } else if (status === "loaded") {
+      const count = Array.isArray(state.packages.items) ? state.packages.items.length : 0;
+      elements.packagesStatus.textContent = `已加载 ${count} 个包。点击「复制 ZIP URL」用于安装。`;
+    } else {
+      elements.packagesStatus.textContent = "—";
+    }
+  }
+
+  renderPackagesList();
+}
+
+function getPackagesFilterQuery() {
+  const query = safeText(elements.packagesFilterInput?.value);
+  return query ? query.trim().toLowerCase() : "";
+}
+
+function renderPackagesList() {
+  if (!elements.packagesList) {
+    return;
+  }
+
+  const list = Array.isArray(state.packages.items) ? state.packages.items : [];
+  if (!list.length) {
+    elements.packagesList.innerHTML = `<div class="text-muted-foreground">暂无 packages</div>`;
+    return;
+  }
+
+  const query = getPackagesFilterQuery();
+  const filtered = query
+    ? list.filter((pkg) => {
+        const kitId = safeText(pkg?.kitId);
+        const name = safeText(pkg?.name);
+        const version = safeText(pkg?.version);
+        const haystack = [kitId, name, version].filter(Boolean).join(" ").toLowerCase();
+        return haystack.includes(query);
+      })
+    : list;
+
+  if (!filtered.length) {
+    elements.packagesList.innerHTML = `<div class="text-muted-foreground">无匹配结果</div>`;
+    return;
+  }
+
+  const html = filtered
+    .map((pkg) => {
+      const kitId = safeText(pkg?.kitId);
+      if (!kitId) {
+        return "";
+      }
+      const name = safeText(pkg?.name) || kitId;
+      const version = safeText(pkg?.version);
+      const sizeBytes = Number.isFinite(pkg?.sizeBytes) ? pkg.sizeBytes : 0;
+      const sha256 = safeText(pkg?.sha256);
+      const zipUrl = kitPackageZipUrl(kitId);
+      const sub = [version && `v${version}`, sizeBytes ? formatBytes(sizeBytes) : null, sha256 ? `sha256:${sha256.slice(0, 12)}…` : null]
+        .filter(Boolean)
+        .join(" · ");
+
+      return `
+        <div class="rounded-md border border-border/60 bg-background/60 p-2">
+          <div class="flex items-start gap-2">
+            <div class="flex-1 min-w-0">
+              <div class="font-medium leading-tight truncate">${escapeHtml(name)}</div>
+              <div class="mt-0.5 text-[10px] leading-tight text-muted-foreground font-mono truncate">${escapeHtml(kitId)}${
+                sub ? ` · ${escapeHtml(sub)}` : ""
+              }</div>
+              ${zipUrl ? `<div class="mt-1 text-[10px] leading-tight text-muted-foreground font-mono break-all">${escapeHtml(zipUrl)}</div>` : ""}
+            </div>
+            <button
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              data-package-action="copy-zip"
+              data-kit-id="${escapeHtml(kitId)}"
+              ${zipUrl ? "" : "disabled"}
+            >
+              复制 ZIP URL
+            </button>
+          </div>
+        </div>
+      `.trim();
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  elements.packagesList.innerHTML = `<div class="grid gap-2">${html}</div>`;
+}
+
+async function fetchKitPackages() {
+  try {
+    const url = new URL("/api/kit-packages", window.location.origin);
+    const resp = await fetch(url.toString(), { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      return { ok: false, packages: [], errors: [`HTTP ${resp.status}`] };
+    }
+    const payload = await resp.json();
+    const packages = Array.isArray(payload?.packages) ? payload.packages : [];
+    const errors = Array.isArray(payload?.errors) ? payload.errors : [];
+    return { ok: true, packages, errors };
+  } catch (error) {
+    return { ok: false, packages: [], errors: [String(error?.message || error || "unknown")] };
+  }
+}
+
+async function refreshKitPackages() {
+  setPackagesStatus("loading");
+  const resp = await fetchKitPackages();
+  if (!resp.ok) {
+    state.packages.items = [];
+    setPackagesStatus("error", { error: resp.errors && resp.errors.length ? String(resp.errors[0]?.message || resp.errors[0]) : "unknown" });
+    return;
+  }
+
+  const packages = resp.packages
+    .filter((pkg) => pkg && typeof pkg === "object" && safeText(pkg.kitId))
+    .sort((a, b) => safeText(a.kitId).localeCompare(safeText(b.kitId)));
+
+  state.packages.items = packages;
+  setPackagesStatus("loaded");
+}
+
 async function clearRemoteAttachChannel(channelId) {
   const normalized = normalizeRemoteAttachChannel(channelId);
   if (!normalized) {
@@ -1533,6 +1707,74 @@ function initRemoteAttachControls() {
   }
 }
 
+function flashPackagesHint(message) {
+  if (!elements.packagesStatus) {
+    return;
+  }
+  const text = safeText(message);
+  if (!text) {
+    return;
+  }
+  const token = nextId("packages-hint");
+  state.packages.flashToken = token;
+  elements.packagesStatus.textContent = text;
+  setTimeout(() => {
+    if (state.packages.flashToken === token) {
+      updatePackagesUi();
+    }
+  }, 2400);
+}
+
+function initPackagesControls() {
+  if (elements.packagesCatalogUrl) {
+    elements.packagesCatalogUrl.textContent = kitPackagesCatalogUrl();
+  }
+
+  if (elements.packagesRefreshButton) {
+    elements.packagesRefreshButton.addEventListener("click", () => void refreshKitPackages());
+  }
+
+  if (elements.packagesCopyCatalogUrlButton) {
+    elements.packagesCopyCatalogUrlButton.addEventListener("click", async () => {
+      const url = kitPackagesCatalogUrl();
+      const ok = await copyToClipboard(url);
+      if (!ok) {
+        alert("复制失败。");
+        return;
+      }
+      flashPackagesHint("已复制 Catalog URL。");
+    });
+  }
+
+  if (elements.packagesFilterInput) {
+    elements.packagesFilterInput.addEventListener("input", () => renderPackagesList());
+  }
+
+  if (elements.packagesList) {
+    elements.packagesList.addEventListener("click", async (event) => {
+      const target = event.target && event.target.closest ? event.target.closest("[data-package-action]") : null;
+      const action = safeText(target?.dataset?.packageAction);
+      const kitId = safeText(target?.dataset?.kitId);
+      if (action !== "copy-zip" || !kitId) {
+        return;
+      }
+      const zipUrl = kitPackageZipUrl(kitId);
+      if (!zipUrl) {
+        alert("ZIP URL 不可用。");
+        return;
+      }
+      const ok = await copyToClipboard(zipUrl);
+      if (!ok) {
+        alert("复制失败。");
+        return;
+      }
+      flashPackagesHint(`已复制 ZIP URL（${kitId}）。`);
+    });
+  }
+
+  updatePackagesUi();
+}
+
 function defaultContext() {
   return {
     sourceMessage: "对方刚刚说：这周先把第一版方案整理出来，晚上我再看。",
@@ -1583,6 +1825,12 @@ const state = {
     flashToken: null,
     seenEventIds: new Set(),
     channelsCache: []
+  },
+  packages: {
+    status: "idle",
+    lastError: null,
+    items: [],
+    flashToken: null
   },
   requestedPermissions: [],
   grantedPermissions: new Set(),
@@ -4290,6 +4538,8 @@ async function bootstrap() {
   initRunnerScaleControls();
   initKeyboardMockControls();
   initRemoteAttachControls();
+  initPackagesControls();
+  void refreshKitPackages();
   void refreshHealthMeta();
 
   setStatus();

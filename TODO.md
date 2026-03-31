@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T18:01:31+08:00
+> 更新时间：2026-03-31T20:12:03+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -93,15 +93,15 @@
   - [ ] Electron 打包（可选）：生成可分发安装包（含 auto-update 预留）
   - [x] 版本标识：`/api/health` 输出版本号/commit（并在 UI 顶部显示）
   - [ ] Kit 安装包（ZIP）打包/分发（服务 Android Download Center）：
-    - [ ] pack：为 workspace 下的 kit 生成“可安装 ZIP”（推荐 zip 顶层目录为 `<kitId>/...`，排除 `tests/tools/skills/node_modules/.git` 等）
+    - [x] pack：为 workspace 下的 kit 生成“可安装 ZIP”（推荐 zip 顶层目录为 `<kitId>/...`，排除 `tests/tools/skills/node_modules/.git` 等）
       - 规范：`../../../function-kits/KIT_PACKAGE_SPEC.md`
       - 说明（IP/安全现实）：`../../../function-kits/DISTRIBUTION_AND_IP.md`
-    - [ ] serve：
-      - [ ] `GET /api/kit-packages`：列出可打包 kits + 元数据（`kitId/name/version/sizeBytes/sha256/updatedAt`）
-      - [ ] `GET /api/kit-packages/<kitId>.zip`：下载 zip（可缓存/ETag）
-      - [ ] `GET /api/kit-packages/<kitId>.json`：仅 metadata（含 sha256）
-      - [ ] 接口规范：`../../../function-kits/KIT_CATALOG_SPEC.md`
-    - [ ] UI：提供每个 kit 的 Install URL（可复制；可选二维码），用于手机端粘贴到 Android 下载中心
+    - [x] serve：
+      - [x] `GET /api/kit-packages`：列出可打包 kits + 元数据（`kitId/name/version/sizeBytes/sha256/updatedAt`）
+      - [x] `GET /api/kit-packages/<kitId>.zip`：下载 zip（可缓存/ETag）
+      - [x] `GET /api/kit-packages/<kitId>.json`：仅 metadata（含 sha256）
+      - [x] 接口规范：`../../../function-kits/KIT_CATALOG_SPEC.md`
+    - [x] UI：提供每个 kit 的 Install URL（可复制；可选二维码），用于手机端粘贴到 Android 下载中心
     - [ ] 验收：Android（fcitx5-android，含下载中心版本）可通过 URL 安装并打开 kit；Remote Attach 仍可抓包
     - [ ] （可选）发布助手：一键把某个 kit 打成 zip + 生成 store entry（`store-index.json` 所需字段）并创建 PR 到公共商店仓库（对接：`../../../function-kits/store/STORE_PLAN.md`）
 - [ ] 安全与隔离：

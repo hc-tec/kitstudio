@@ -84,7 +84,9 @@ function Stop-KitStudioServerOnPort {
   }
 
   $cmdLine = Get-ProcessCommandLine -ProcessId $pidValue
-  $looksLikeKitStudio = ($proc.Name -ieq "node") -and ($cmdLine -match "src\\\\server\\.mjs|server\\.mjs")
+  $cmdLineText = [string]$cmdLine
+  $cmdLineLower = $cmdLineText.ToLowerInvariant()
+  $looksLikeKitStudio = ($proc.Name -ieq "node") -and ($cmdLineLower.Contains("src\\server.mjs") -or $cmdLineLower.Contains("src/server.mjs"))
   if (-not $looksLikeKitStudio) {
     throw "Port $Port is already in use by PID $pidValue ($($proc.Name)). Refusing to kill it automatically. CommandLine=$cmdLine"
   }
@@ -171,10 +173,20 @@ try {
   $healthOk = Test-HttpOk -Url $healthUrl -TimeoutSec 1
   $attachProbeUrl = "${baseUrl}api/attach/history?channelId=__e2e_probe__&limit=1"
   $attachOk = $healthOk -and (Test-HttpOk -Url $attachProbeUrl -TimeoutSec 2)
+  $packagesProbeUrl = "${baseUrl}api/kit-packages"
+  $packagesOk = $healthOk -and (Test-HttpOk -Url $packagesProbeUrl -TimeoutSec 5)
 
-  if (-not $healthOk -or -not $attachOk) {
-    if ($healthOk -and -not $attachOk) {
-      Write-Host "[kit-studio] e2e: existing server is healthy but missing attach endpoints ($attachProbeUrl) → restart" -ForegroundColor Yellow
+  if (-not $healthOk -or -not $attachOk -or -not $packagesOk) {
+    if ($healthOk -and (-not $attachOk -or -not $packagesOk)) {
+      $missing = @()
+      if (-not $attachOk) { $missing += "attach" }
+      if (-not $packagesOk) { $missing += "kit-packages" }
+      $missingText = if ($missing.Count -gt 0) { $missing -join "+" } else { "unknown" }
+      $details = @()
+      if (-not $attachOk) { $details += $attachProbeUrl }
+      if (-not $packagesOk) { $details += $packagesProbeUrl }
+      $detailsText = if ($details.Count -gt 0) { $details -join "; " } else { "" }
+      Write-Host "[kit-studio] e2e: existing server is healthy but missing endpoints ($missingText) ($detailsText) → restart" -ForegroundColor Yellow
       Stop-KitStudioServerOnPort -Port $port | Out-Null
     }
 
@@ -213,6 +225,7 @@ try {
   }
 
   $shotHome = Join-Path $screenshotDir "kitstudio-e2e-01-home.png"
+  $shotPackages = Join-Path $screenshotDir "kitstudio-e2e-01b-packages.png"
   $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
   $shotBridge = Join-Path $screenshotDir "kitstudio-e2e-03-bridge-debugger.png"
   $shotRemoteAttach = Join-Path $screenshotDir "kitstudio-e2e-03b-remote-attach.png"
@@ -405,6 +418,23 @@ try {
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHome) | Out-Null
 
+  Write-Host "[kit-studio] e2e: packages ready" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("scrollintoview", "#packagesList") | Out-Null
+  $deadline = (Get-Date).AddSeconds(30)
+  $packagesReady = $false
+  while ((Get-Date) -lt $deadline) {
+    $count = (Invoke-AgentBrowser @("get", "count", "#packagesList [data-package-action='copy-zip']")).count
+    if ([int]$count -gt 0) {
+      $packagesReady = $true
+      break
+    }
+    Start-Sleep -Milliseconds 250
+  }
+  if (-not $packagesReady) {
+    throw "packages list did not load"
+  }
+  Invoke-AgentBrowser @("screenshot", $shotPackages) | Out-Null
+
   Write-Host "[kit-studio] e2e: open kit file-upload-lab" -ForegroundColor Cyan
   Invoke-AgentBrowser @("select", "#kitSelect", "file-upload-lab") | Out-Null
   Invoke-AgentBrowser @("click", "#openKitButton") | Out-Null
@@ -546,6 +576,8 @@ try {
     throw "sessionChannel missing for remote attach"
   }
 
+  Invoke-AgentBrowser @("scrollintoview", "#remoteChannelInput") | Out-Null
+
   $channelJson = $channel | ConvertTo-Json -Compress
   $setRemoteChannel = Invoke-AgentBrowserEvalResult -Script @"
 (() => {
@@ -562,6 +594,7 @@ try {
 
   Invoke-AgentBrowser @("select", "#remoteModeSelect", "bridge") | Out-Null
 
+  Invoke-AgentBrowser @("scrollintoview", "#remoteConnectButton") | Out-Null
   Invoke-AgentBrowser @("click", "#remoteConnectButton") | Out-Null
   Wait-RemoteAttachConnected
 

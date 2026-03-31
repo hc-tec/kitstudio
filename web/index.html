@@ -235,6 +235,48 @@
         </article>
 
         <article class="card">
+          <h2>Packages</h2>
+
+          <div class="row row--tight flex-wrap">
+            <button
+              id="packagesRefreshButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              刷新
+            </button>
+            <button
+              id="packagesCopyCatalogUrlButton"
+              type="button"
+              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+            >
+              复制 Catalog URL
+            </button>
+          </div>
+
+          <div class="hint mono break-all">GET /api/kit-packages · GET /api/kit-packages/&lt;kitId&gt;.zip</div>
+          <div id="packagesCatalogUrl" class="hint mono break-all">-</div>
+
+          <label class="block mt-2">
+            <div class="muted">filter</div>
+            <input
+              id="packagesFilterInput"
+              class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              type="search"
+              placeholder="kitId / name"
+              aria-label="Packages filter"
+            />
+          </label>
+
+          <div id="packagesStatus" class="hint">-</div>
+          <div
+            id="packagesList"
+            class="rounded-md border border-input bg-background/40 p-2 text-xs max-h-[220px] overflow-auto"
+          ></div>
+          <div class="hint">用于 Android Download Center：粘贴 Catalog URL，或复制单个 kit 的 ZIP URL。</div>
+        </article>
+
+        <article class="card">
           <h2>Permissions</h2>
           <div class="row">
             <button

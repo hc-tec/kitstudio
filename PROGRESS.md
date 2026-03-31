@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T18:01:31+08:00  
+> 更新时间：2026-03-31T20:12:03+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -171,3 +171,15 @@
   - UI：Channels 增加 filter 输入；列表展示 kit manifest 的 name（可读性更强）：`web/index.html`、`web/app.js`
   - auto-pick：优先选“当前 kitId 唯一匹配”的 recent channel；其次仅在“最活跃 channel 明显领先”时自动选：`web/app.js`
   - E2E：新增截图 `e2e/screenshots/kitstudio-e2e-03c-remote-attach-channels.png`；脚本失败时输出 agent-browser args 便于定位 selector：`scripts/e2e.ps1`
+
+## 2026-03-31
+
+- Kit Packages（Catalog/ZIP 分发，对接 Android Download Center）：
+  - UI：左侧新增 `Packages` 面板（复制 Catalog URL + 单 kit 的 ZIP URL；支持 filter）：`web/index.html`、`web/app.js`
+  - Server：`/api/kit-packages*` 输出 `sha256/sizeBytes/zipUrl`，用于 Host 校验与安装：`src/server.mjs`
+  - E2E（视觉）：新增 Packages 截图 `e2e/screenshots/kitstudio-e2e-01b-packages.png`，并将 `/api/kit-packages` 纳入“旧 server 探测/自动重启”条件：`scripts/e2e.ps1`
+  - E2E 稳定性：Remote Attach 连接步骤补上 `scrollintoview`，避免左栏滚动导致的点击不稳定：`scripts/e2e.ps1`
+  - 关键准则（ui-ux-pro-max）：
+    - Forms & Feedback：一键复制（Catalog/ZIP）+ 状态提示（loading/error/loaded）
+    - 信息层级：Packages 独立卡片，列表限高 + filter 降噪
+    - Accessibility：按钮与输入框保留 `focus-visible` ring，列表项为 button 可键盘操作
