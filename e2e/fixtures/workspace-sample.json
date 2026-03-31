@@ -1,0 +1,37 @@
+{
+  "kind": "kitstudio.workspace",
+  "version": 1,
+  "exportedAt": "2026-03-31T00:00:00.000Z",
+  "kitId": "file-upload-lab",
+  "ui": {
+    "themePreference": "dark",
+    "runnerPreset": "ime-panel-compact",
+    "runnerScale": 0.8,
+    "keyboardMock": "220"
+  },
+  "remoteAttach": {
+    "channelId": "android:file-upload-lab@deadbeef",
+    "mode": "observe"
+  },
+  "session": {
+    "kind": "kitstudio.session",
+    "version": 1,
+    "exportedAt": "2026-03-31T00:00:00.000Z",
+    "kitId": "file-upload-lab",
+    "surface": "panel",
+    "sessionId": "e2e-session",
+    "context": {
+      "selectedText": "workspace-import",
+      "sourcePackage": "kitstudio-e2e"
+    },
+    "requestedPermissions": [],
+    "grantedPermissions": [],
+    "storageScopeKey": "global",
+    "storageScopes": {
+      "global": {}
+    },
+    "storage": {},
+    "targetInput": "hello-from-workspace",
+    "log": []
+  }
+}

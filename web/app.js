@@ -6,6 +6,9 @@ const elements = {
   exportSessionButton: document.getElementById("exportSessionButton"),
   importSessionButton: document.getElementById("importSessionButton"),
   importSessionFile: document.getElementById("importSessionFile"),
+  exportWorkspaceButton: document.getElementById("exportWorkspaceButton"),
+  importWorkspaceButton: document.getElementById("importWorkspaceButton"),
+  importWorkspaceFile: document.getElementById("importWorkspaceFile"),
   serverVersion: document.getElementById("serverVersion"),
   themeSelect: document.getElementById("themeSelect"),
   runnerPresetSelect: document.getElementById("runnerPresetSelect"),
@@ -2340,6 +2343,31 @@ function buildSessionSnapshot() {
   };
 }
 
+function buildWorkspaceSnapshot({ includeToken = false } = {}) {
+  const token = includeToken ? getActiveRemoteAttachToken() : null;
+  const remoteAttach = {
+    channelId: getActiveRemoteAttachChannelId(),
+    mode: normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe",
+    ...(state.remoteAttach.connected === true ? { autoConnect: true } : null),
+    ...(token ? { token } : null)
+  };
+
+  return {
+    kind: "kitstudio.workspace",
+    version: 1,
+    exportedAt: nowIso(),
+    kitId: state.kitId,
+    ui: {
+      themePreference: getThemePreference(),
+      runnerPreset: getRunnerPresetPreference(),
+      runnerScale: getRunnerScalePreference(),
+      keyboardMock: getKeyboardMockPreference()
+    },
+    remoteAttach,
+    session: buildSessionSnapshot()
+  };
+}
+
 function formatFileTimestamp(date = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return (
@@ -2396,6 +2424,16 @@ async function exportSession() {
   const kitId = state.kitId || "unknown-kit";
   const filename = `kitstudio-session-${kitId}-${formatFileTimestamp()}.json`;
   await saveJsonFile(filename, buildSessionSnapshot());
+}
+
+async function exportWorkspace() {
+  const kitId = state.kitId || "workspace";
+  const filename = `kitstudio-workspace-${kitId}-${formatFileTimestamp()}.json`;
+  const token = getActiveRemoteAttachToken();
+  const includeToken = token
+    ? confirm("导出工作区将包含 Remote Attach token（明文）。\n\n确定包含？取消=不包含。")
+    : false;
+  await saveJsonFile(filename, buildWorkspaceSnapshot({ includeToken }));
 }
 
 function normalizeImportedLog(log) {
@@ -2577,6 +2615,7 @@ async function importSessionFromFile(file) {
   if (snapshot.kind === "kitstudio.attach.channel" && snapshot.version === 1) {
     const events = Array.isArray(snapshot.events) ? snapshot.events : [];
     const channelId = safeText(snapshot.channelId) || null;
+    const importedSurface = safeText(snapshot.surface);
 
     const records = events
       .map((event) => {
@@ -2627,6 +2666,12 @@ async function importSessionFromFile(file) {
     if (kitId) {
       elements.kitSelect.value = kitId;
       openKit(kitId, { resetPermissions: true, resetStorage: false, resetLog: false, preserveStorageScope: false });
+    }
+
+    if (importedSurface === "inline") {
+      applyRunnerPreset("ime-inline", { persist: false });
+    } else if (importedSurface === "panel") {
+      applyRunnerPreset("ime-panel", { persist: false });
     }
 
     flashRemoteAttachHint("已导入 channel history（作为 Inspector log）。");
@@ -2685,6 +2730,93 @@ async function importSessionFromFile(file) {
   if (kitId) {
     elements.kitSelect.value = kitId;
     openKit(kitId, { resetPermissions: false, resetStorage: false, resetLog: false, preserveStorageScope: true });
+  }
+}
+
+async function importWorkspaceFromFile(file) {
+  const text = await file.text();
+  const snapshot = safeJsonParse(text, null);
+  if (!snapshot || typeof snapshot !== "object") {
+    throw new Error("Invalid JSON workspace snapshot.");
+  }
+
+  if (snapshot.kind !== "kitstudio.workspace" || snapshot.version !== 1) {
+    throw new Error("Unsupported workspace snapshot format.");
+  }
+
+  const ui = snapshot.ui;
+  if (isPlainObject(ui)) {
+    const themePreference = normalizeThemePreference(ui.themePreference);
+    if (themePreference) {
+      applyThemePreference(themePreference, { persist: true });
+      if (elements.themeSelect) {
+        elements.themeSelect.value = themePreference;
+      }
+    }
+
+    const runnerPreset = normalizeRunnerPreset(ui.runnerPreset);
+    if (runnerPreset) {
+      applyRunnerPreset(runnerPreset, { persist: true });
+    }
+    const runnerScale = normalizeRunnerScale(ui.runnerScale);
+    if (runnerScale != null) {
+      applyRunnerScale(runnerScale, { persist: true });
+    }
+    const keyboardMock = normalizeKeyboardMockPreset(ui.keyboardMock);
+    if (keyboardMock) {
+      applyKeyboardMockPreset(keyboardMock, { persist: true });
+    }
+  }
+
+  const remoteAttach = snapshot.remoteAttach;
+  if (isPlainObject(remoteAttach)) {
+    const channelId = normalizeRemoteAttachChannel(remoteAttach.channelId);
+    if (channelId) {
+      if (elements.remoteChannelInput) {
+        elements.remoteChannelInput.value = channelId;
+      }
+      state.remoteAttach.channelId = channelId;
+      persistRemoteAttachChannel(channelId);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(remoteAttach, "token")) {
+      const token = normalizeRemoteAttachToken(remoteAttach.token);
+      if (elements.remoteTokenInput) {
+        elements.remoteTokenInput.value = token || "";
+      }
+      state.remoteAttach.token = token;
+      persistRemoteAttachToken(token);
+    }
+
+    const mode = normalizeRemoteAttachMode(remoteAttach.mode);
+    if (mode) {
+      applyRemoteAttachMode(mode, { persist: true });
+    }
+
+    if (elements.remoteAttachAdvanced && remoteAttach.advancedOpen === true) {
+      elements.remoteAttachAdvanced.open = true;
+    }
+  }
+
+  if (snapshot.session && typeof snapshot.session === "object") {
+    const sessionText = prettyJson(snapshot.session);
+    const sessionBlob =
+      typeof File === "function"
+        ? new File([sessionText], "kitstudio-session.json", { type: "application/json" })
+        : new Blob([sessionText], { type: "application/json" });
+    await importSessionFromFile(sessionBlob);
+  } else {
+    const kitId = safeText(snapshot.kitId);
+    if (kitId) {
+      elements.kitSelect.value = kitId;
+      openKit(kitId);
+    }
+  }
+
+  updateRemoteAttachUi();
+
+  if (remoteAttach && remoteAttach.autoConnect === true) {
+    void connectRemoteAttach(state.remoteAttach.channelId || elements.remoteChannelInput?.value || "");
   }
 }
 
@@ -4569,6 +4701,22 @@ async function bootstrap() {
     }
     try {
       await importSessionFromFile(file);
+    } catch (error) {
+      console.error(error);
+      alert(`导入失败：${String(error?.message || error)}`);
+    }
+  });
+
+  elements.exportWorkspaceButton?.addEventListener("click", () => void exportWorkspace());
+  elements.importWorkspaceButton?.addEventListener("click", () => elements.importWorkspaceFile?.click());
+  elements.importWorkspaceFile?.addEventListener("change", async () => {
+    const file = elements.importWorkspaceFile.files && elements.importWorkspaceFile.files[0];
+    elements.importWorkspaceFile.value = "";
+    if (!file) {
+      return;
+    }
+    try {
+      await importWorkspaceFromFile(file);
     } catch (error) {
       console.error(error);
       alert(`导入失败：${String(error?.message || error)}`);

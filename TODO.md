@@ -80,11 +80,11 @@
   - [ ] Windows（WebView2）：在 host runner 增加 transport（HTTP / WebSocket）
   - [ ] channel 生成与绑定策略：同设备/同 app/同 kit 的 session 如何映射到 channelId
   - [ ] 断线重连 + 去重（eventId/seq）+ backfill（history）策略
-- [ ] KitStudio “项目化”：保存最近打开的 kit / 会话 / 设备 / attach 配置（workspace profile）
-- [ ] KitStudio “项目化”（workspace profile）：
+- [x] KitStudio “项目化”：保存最近打开的 kit / 会话 / 设备 / attach 配置（workspace profile）
+- [x] KitStudio “项目化”（workspace profile）：
   - [x] 最近打开 kit 记忆：localStorage `kitstudio.lastKitId`
   - [x] 最近 attach channel/mode 记忆：localStorage `kitstudio.remoteAttach.*`
-  - [ ] workspace profile（文件化）：保存 kit / 会话 / 设备 / attach 配置
+  - [x] workspace profile（文件化）：保存 kit / 会话 / 设备 / attach 配置
 - [ ] 录制/回放（真实宿主）：
   - [x] 导出 Remote Attach channel history（JSON）
   - [x] 导入 channel history → 写入 Inspector log + 生成 fixture queue（需手动开启 Fixture 模式）

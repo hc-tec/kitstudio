@@ -10,6 +10,9 @@
     "css:build": "tailwindcss -c tailwind.config.cjs -i ./web/styles.src.css -o ./web/styles.css",
     "css:watch": "tailwindcss -c tailwind.config.cjs -i ./web/styles.src.css -o ./web/styles.css --watch"
   },
+  "dependencies": {
+    "yazl": "^2.5.1"
+  },
   "devDependencies": {
     "autoprefixer": "^10.4.21",
     "electron": "41.1.0",

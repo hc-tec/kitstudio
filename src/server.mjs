@@ -1,16 +1,21 @@
 import http from "node:http";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { pipeline } from "node:stream/promises";
 import fs from "node:fs";
-import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import yazl from "yazl";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA_ROOT = path.join(REPO_ROOT, ".kitstudio-data");
 const FILESTORE_DIR = path.join(DATA_ROOT, "filestore");
 const FILESTORE_INDEX_PATH = path.join(FILESTORE_DIR, "index.json");
+const KIT_PACKAGES_DIR = path.join(DATA_ROOT, "kit-packages");
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const ATTACH_EVENT_LIMIT = 600;
+const KIT_PACKAGE_MAX_BYTES = 96 * 1024 * 1024;
 const SERVER_STARTED_AT_EPOCH_MS = Date.now();
 const SERVER_STARTED_AT_ISO = new Date(SERVER_STARTED_AT_EPOCH_MS).toISOString();
 
@@ -19,6 +24,7 @@ let lastE2EEcho = null;
 let attachEventSeq = 0;
 const attachEventsByChannel = new Map();
 const attachClients = new Set();
+const kitPackageBuilds = new Map();
 let serverMeta = { name: "kit-studio", version: null, gitCommit: null };
 
 function safeJsonParse(raw, fallback = null) {
@@ -247,6 +253,211 @@ async function listKits(functionKitsRoot) {
   }
   kitIds.sort();
   return kitIds;
+}
+
+const KIT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
+const KIT_PACKAGE_EXCLUDED_DIRS = new Set(["tests", "test", "tools", "skill", "skills", "node_modules", ".git", ".idea", ".vscode", "e2e"]);
+const KIT_PACKAGE_EXCLUDED_FILES = new Set([".DS_Store", "Thumbs.db"]);
+
+function isValidKitId(value) {
+  const text = safeText(value);
+  return Boolean(text) && KIT_ID_PATTERN.test(text);
+}
+
+function kitPackageZipPath(kitId) {
+  return path.join(KIT_PACKAGES_DIR, `${kitId}.zip`);
+}
+
+function kitPackageMetaPath(kitId) {
+  return path.join(KIT_PACKAGES_DIR, `${kitId}.json`);
+}
+
+async function readKitManifest(functionKitsRoot, kitId) {
+  const manifestPath = path.join(functionKitsRoot, kitId, "manifest.json");
+  try {
+    const raw = await readFile(manifestPath, "utf8");
+    const parsed = safeJsonParse(raw, null);
+    if (isPlainObject(parsed)) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function readKitPackageMeta(kitId) {
+  const metaPath = kitPackageMetaPath(kitId);
+  try {
+    const raw = await readFile(metaPath, "utf8");
+    const parsed = safeJsonParse(raw, null);
+    if (isPlainObject(parsed) && safeText(parsed.kitId) === kitId) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function computeSha256Hex(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = fs.createReadStream(filePath);
+    stream.on("error", reject);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+}
+
+async function collectKitPackageFiles(absDir, relDir, out) {
+  let entries = [];
+  try {
+    entries = await readdir(absDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
+    const name = entry?.name;
+    if (typeof name !== "string" || !name) {
+      continue;
+    }
+
+    if (entry.isDirectory()) {
+      if (KIT_PACKAGE_EXCLUDED_DIRS.has(name)) {
+        continue;
+      }
+      await collectKitPackageFiles(path.join(absDir, name), path.join(relDir, name), out);
+      continue;
+    }
+
+    if (!entry.isFile()) {
+      continue;
+    }
+
+    if (KIT_PACKAGE_EXCLUDED_FILES.has(name)) {
+      continue;
+    }
+
+    if (/^readme(\..+)?$/i.test(name)) {
+      continue;
+    }
+
+    out.push({ absPath: path.join(absDir, name), relPath: path.join(relDir, name) });
+  }
+}
+
+function toZipEntryPath(kitId, relPath) {
+  const parts = String(relPath || "")
+    .split(path.sep)
+    .map((p) => safeText(p))
+    .filter(Boolean);
+  if (!parts.length) {
+    return null;
+  }
+  if (parts.some((segment) => segment === "." || segment === "..")) {
+    return null;
+  }
+  return [kitId, ...parts].join("/");
+}
+
+async function ensureKitPackageBuilt(functionKitsRoot, kitId, { force = false } = {}) {
+  const normalizedKitId = safeText(kitId);
+  if (!isValidKitId(normalizedKitId)) {
+    return { ok: false, error: { code: "invalid_kit_id", message: "invalid kitId" } };
+  }
+  if (!functionKitsRoot) {
+    return { ok: false, error: { code: "missing_function_kits_mount", message: "function-kits mount is not configured" } };
+  }
+
+  const existing = kitPackageBuilds.get(normalizedKitId);
+  if (existing) {
+    return existing;
+  }
+
+  const task = (async () => {
+    await mkdir(KIT_PACKAGES_DIR, { recursive: true }).catch(() => {});
+
+    const zipPath = kitPackageZipPath(normalizedKitId);
+    const metaPath = kitPackageMetaPath(normalizedKitId);
+
+    if (!force) {
+      const meta = await readKitPackageMeta(normalizedKitId);
+      const zipStat = await stat(zipPath).catch(() => null);
+      if (meta && zipStat && zipStat.isFile() && safeText(meta.sha256)) {
+        return { ok: true, meta, zipPath };
+      }
+    }
+
+    const kitDir = path.join(functionKitsRoot, normalizedKitId);
+    const manifestPath = path.join(kitDir, "manifest.json");
+    const manifestStat = await stat(manifestPath).catch(() => null);
+    if (!manifestStat || !manifestStat.isFile()) {
+      return { ok: false, error: { code: "kit_not_found", message: "manifest.json not found" } };
+    }
+
+    const manifest = (await readKitManifest(functionKitsRoot, normalizedKitId)) || {};
+    const name = safeText(manifest?.name) || normalizedKitId;
+    const version = safeText(manifest?.version) || "";
+    const updatedAt = new Date(Number.isFinite(manifestStat.mtimeMs) ? manifestStat.mtimeMs : Date.now()).toISOString();
+
+    const files = [];
+    await collectKitPackageFiles(kitDir, "", files);
+
+    const zip = new yazl.ZipFile();
+    for (const file of files) {
+      const entryName = toZipEntryPath(normalizedKitId, file.relPath);
+      if (!entryName) {
+        continue;
+      }
+      zip.addFile(file.absPath, entryName);
+    }
+
+    const tmpPath = `${zipPath}.tmp-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+    try {
+      const out = fs.createWriteStream(tmpPath);
+      const pump = pipeline(zip.outputStream, out);
+      zip.end();
+      await pump;
+      await rename(tmpPath, zipPath);
+    } catch (error) {
+      await rm(tmpPath, { force: true }).catch(() => {});
+      throw error;
+    }
+
+    const zipStat = await stat(zipPath).catch(() => null);
+    if (!zipStat || !zipStat.isFile()) {
+      return { ok: false, error: { code: "zip_failed", message: "zip not generated" } };
+    }
+
+    const sizeBytes = zipStat.size;
+    const sha256 = await computeSha256Hex(zipPath);
+    const meta = {
+      kitId: normalizedKitId,
+      name,
+      version,
+      sizeBytes,
+      sha256,
+      updatedAt,
+      generatedAt: new Date().toISOString(),
+      zipUrl: `./${normalizedKitId}.zip`
+    };
+
+    if (sizeBytes > KIT_PACKAGE_MAX_BYTES) {
+      meta.warning = { code: "zip_too_large", message: `zip size ${sizeBytes} exceeds ${KIT_PACKAGE_MAX_BYTES}` };
+    }
+
+    await writeFile(metaPath, JSON.stringify(meta, null, 2), "utf8");
+    return { ok: true, meta, zipPath };
+  })();
+
+  kitPackageBuilds.set(normalizedKitId, task);
+  try {
+    return await task;
+  } finally {
+    kitPackageBuilds.delete(normalizedKitId);
+  }
 }
 
 function sendJson(res, statusCode, body) {
@@ -1148,6 +1359,114 @@ const server = http.createServer(async (req, res) => {
           retryable: false
         }
       });
+    }
+  }
+
+  if (pathname === "/api/kit-packages" && req.method === "GET") {
+    const mountRoot = config.mounts.functionKitsRoot;
+    if (!mountRoot) {
+      return sendJson(res, 200, { packages: [], errors: ["function-kits mount is not configured"] });
+    }
+
+    const kitIds = await listKits(mountRoot);
+    const packages = [];
+    const errors = [];
+
+    for (const kitId of kitIds) {
+      try {
+        const manifest = await readKitManifest(mountRoot, kitId);
+        const name = safeText(manifest?.name) || kitId;
+        const version = safeText(manifest?.version) || "";
+        const meta = await readKitPackageMeta(kitId);
+
+        const entry = {
+          kitId,
+          name,
+          version,
+          zipUrl: `./${kitId}.zip`
+        };
+
+        if (meta) {
+          if (Number.isFinite(meta.sizeBytes)) {
+            entry.sizeBytes = meta.sizeBytes;
+          }
+          const sha = safeText(meta.sha256);
+          if (sha) {
+            entry.sha256 = sha;
+          }
+          const updatedAt = safeText(meta.updatedAt);
+          if (updatedAt) {
+            entry.updatedAt = updatedAt;
+          }
+        } else {
+          const manifestPath = path.join(mountRoot, kitId, "manifest.json");
+          const manifestStat = await stat(manifestPath).catch(() => null);
+          if (manifestStat && manifestStat.isFile() && Number.isFinite(manifestStat.mtimeMs)) {
+            entry.updatedAt = new Date(manifestStat.mtimeMs).toISOString();
+          }
+        }
+
+        packages.push(entry);
+      } catch (error) {
+        errors.push({ kitId, message: String(error?.message || error || "unknown") });
+      }
+    }
+
+    return sendJson(res, 200, errors.length ? { packages, errors } : { packages });
+  }
+
+  if (pathname.startsWith("/api/kit-packages/") && req.method === "GET") {
+    const mountRoot = config.mounts.functionKitsRoot;
+    if (!mountRoot) {
+      return sendText(res, 500, "function-kits mount is not configured");
+    }
+
+    const rest = pathname.slice("/api/kit-packages/".length);
+    const wantsZip = rest.endsWith(".zip");
+    const wantsJson = rest.endsWith(".json");
+    if (!wantsZip && !wantsJson) {
+      return sendText(res, 404, "Not found");
+    }
+
+    const rawId = rest.slice(0, wantsZip ? -4 : -5);
+    let kitId = "";
+    try {
+      kitId = safeText(decodeURIComponent(rawId));
+    } catch {
+      kitId = safeText(rawId);
+    }
+
+    if (!isValidKitId(kitId)) {
+      return sendJson(res, 400, { ok: false, error: { code: "invalid_kit_id", message: "invalid kitId" } });
+    }
+
+    try {
+      const force = url.searchParams.get("force") === "1";
+      const built = await ensureKitPackageBuilt(mountRoot, kitId, { force });
+      if (!built.ok) {
+        const status = built.error?.code === "kit_not_found" ? 404 : 500;
+        return sendJson(res, status, { ok: false, error: built.error });
+      }
+
+      if (wantsJson) {
+        return sendJson(res, 200, built.meta);
+      }
+
+      const zipStat = await stat(built.zipPath).catch(() => null);
+      if (!zipStat || !zipStat.isFile()) {
+        return sendJson(res, 500, { ok: false, error: { code: "zip_missing", message: "zip not found" } });
+      }
+
+      res.writeHead(200, {
+        "Content-Type": "application/zip",
+        "Cache-Control": "no-store",
+        "Content-Length": String(zipStat.size),
+        "Content-Disposition": `attachment; filename=\"${kitId}.zip\"`
+      });
+      fs.createReadStream(built.zipPath).pipe(res);
+      return;
+    } catch (error) {
+      return sendJson(res, 500, { ok: false, error: { code: "zip_failed", message: String(error?.message || error) } });
     }
   }
 

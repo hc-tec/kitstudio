@@ -86,7 +86,7 @@ function Stop-KitStudioServerOnPort {
   $cmdLine = Get-ProcessCommandLine -ProcessId $pidValue
   $cmdLineText = [string]$cmdLine
   $cmdLineLower = $cmdLineText.ToLowerInvariant()
-  $looksLikeKitStudio = ($proc.Name -ieq "node") -and ($cmdLineLower.Contains("src\\server.mjs") -or $cmdLineLower.Contains("src/server.mjs"))
+  $looksLikeKitStudio = ($proc.Name -ieq "node") -and ($cmdLineLower.Contains("src\server.mjs") -or $cmdLineLower.Contains("src/server.mjs"))
   if (-not $looksLikeKitStudio) {
     throw "Port $Port is already in use by PID $pidValue ($($proc.Name)). Refusing to kill it automatically. CommandLine=$cmdLine"
   }
@@ -216,6 +216,7 @@ try {
   Repair-AgentBrowserSessionState -SessionName $sessionName
   $fixturePath = (Resolve-Path .\e2e\fixtures\hello.txt).Path
   $fixtureSize = (Get-Item -LiteralPath $fixturePath).Length
+  $workspaceFixturePath = (Resolve-Path .\e2e\fixtures\workspace-sample.json).Path
 
   New-Item -ItemType Directory -Force .\e2e\screenshots | Out-Null
   $screenshotDir = (Resolve-Path .\e2e\screenshots).Path
@@ -226,6 +227,7 @@ try {
 
   $shotHome = Join-Path $screenshotDir "kitstudio-e2e-01-home.png"
   $shotPackages = Join-Path $screenshotDir "kitstudio-e2e-01b-packages.png"
+  $shotWorkspaceImport = Join-Path $screenshotDir "kitstudio-e2e-01c-workspace-import.png"
   $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
   $shotBridge = Join-Path $screenshotDir "kitstudio-e2e-03-bridge-debugger.png"
   $shotRemoteAttach = Join-Path $screenshotDir "kitstudio-e2e-03b-remote-attach.png"
@@ -417,6 +419,13 @@ try {
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHome) | Out-Null
+
+  Write-Host "[kit-studio] e2e: import workspace snapshot" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("upload", "#importWorkspaceFile", $workspaceFixturePath) | Out-Null
+  Invoke-AgentBrowser @("wait", "iframe#kitFrame[src*='file-upload-lab']") | Out-Null
+  Start-Sleep -Milliseconds 400
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotWorkspaceImport) | Out-Null
 
   Write-Host "[kit-studio] e2e: packages ready" -ForegroundColor Cyan
   Invoke-AgentBrowser @("scrollintoview", "#packagesList") | Out-Null

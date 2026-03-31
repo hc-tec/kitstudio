@@ -67,6 +67,18 @@ npm run electron
   - allowlist：在 `kitstudio.config.json` 配置 `attach.allowOrigins/allowClientIds/allowKitIds`（不配置则默认全允许）。
 - 版本标识：`GET /api/health` 会输出 `version/gitCommit`，并在 UI 顶部显示短 commit（用于排查“旧 server 常驻”）。
 
+## Workspace（项目化）
+
+- 顶栏「导出工作区 / 导入工作区」保存/恢复：主题、Runner 视角/缩放/键盘、Remote Attach 配置、以及当前会话快照（可回放）。
+- 若当前填写了 Remote Attach token，导出时会提示是否把 token 明文写入工作区文件（取消=不包含）。
+
+## Kit Packages（Catalog / ZIP，对接 Android Download Center）
+
+- Catalog：`GET /api/kit-packages`（可直接粘贴到 Android Download Center 的 Catalog URL）。
+- ZIP：`GET /api/kit-packages/<kitId>.zip`（Android 下载中心「Install from URL」可直接安装）。
+- Metadata：`GET /api/kit-packages/<kitId>.json`（包含 `sizeBytes/sha256`，用于 Host 校验）。
+- UI：左侧 `Packages` 卡片提供「复制 Catalog URL」与每个 kit 的「复制 ZIP URL」。
+
 ## 端到端测试（agent-browser / vercel-labs）
 
 ```powershell

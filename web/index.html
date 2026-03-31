@@ -68,6 +68,20 @@
         >
           导入会话
         </button>
+        <button
+          id="exportWorkspaceButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+        >
+          导出工作区
+        </button>
+        <button
+          id="importWorkspaceButton"
+          type="button"
+          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+        >
+          导入工作区
+        </button>
         <label class="inline">
           <span class="muted">主题</span>
           <select
@@ -81,6 +95,7 @@
           </select>
         </label>
         <input id="importSessionFile" type="file" accept="application/json" hidden />
+        <input id="importWorkspaceFile" type="file" accept="application/json" hidden />
       </div>
     </header>
 

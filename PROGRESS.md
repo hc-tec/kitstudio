@@ -176,10 +176,24 @@
 
 - Kit Packages（Catalog/ZIP 分发，对接 Android Download Center）：
   - UI：左侧新增 `Packages` 面板（复制 Catalog URL + 单 kit 的 ZIP URL；支持 filter）：`web/index.html`、`web/app.js`
-  - Server：`/api/kit-packages*` 输出 `sha256/sizeBytes/zipUrl`，用于 Host 校验与安装：`src/server.mjs`
+  - Server：新增 `GET /api/kit-packages` + `GET /api/kit-packages/<kitId>.zip` + `GET /api/kit-packages/<kitId>.json`；ZIP 使用 `yazl` 按需构建并缓存到 `.kitstudio-data/kit-packages/`：`src/server.mjs`、`package.json`
   - E2E（视觉）：新增 Packages 截图 `e2e/screenshots/kitstudio-e2e-01b-packages.png`，并将 `/api/kit-packages` 纳入“旧 server 探测/自动重启”条件：`scripts/e2e.ps1`
   - E2E 稳定性：Remote Attach 连接步骤补上 `scrollintoview`，避免左栏滚动导致的点击不稳定：`scripts/e2e.ps1`
   - 关键准则（ui-ux-pro-max）：
     - Forms & Feedback：一键复制（Catalog/ZIP）+ 状态提示（loading/error/loaded）
     - 信息层级：Packages 独立卡片，列表限高 + filter 降噪
     - Accessibility：按钮与输入框保留 `focus-visible` ring，列表项为 button 可键盘操作
+
+### Workspace Profile
+
+- Workspace profile（文件化，Phase 3）：
+  - UI：顶栏新增「导出工作区 / 导入工作区」并复用现有 Session 快照（`kind=kitstudio.workspace@v1` 内含 `kitstudio.session@v1`）：`web/index.html`、`web/app.js`
+  - 设计准则（ui-ux-pro-max）：
+    - Forms & Feedback：导出时对 Remote Attach token 做显式确认（避免无意泄露）；导入失败给出明确错误提示。
+    - Information hierarchy：不改变主流程，仅增加“可选的项目化”入口，保持工具首屏可操作性。
+    - Accessibility：按钮保留 `focus-visible` ring；文件选择使用隐藏 `<input type=file>` 但由可聚焦按钮触发。
+  - 证据（E2E 截图）：`e2e/screenshots/kitstudio-e2e-01c-workspace-import.png`
+
+- 回放体验小修：导入 `kind=kitstudio.attach.channel` 时，若 snapshot 记录 `surface=panel/inline`，会自动切换 Runner 视角预设（不持久化，避免影响用户默认偏好）：`web/app.js`
+
+- E2E 脚本修正：`Stop-KitStudioServerOnPort` 的 kit-studio 进程识别改为匹配 `src\\server.mjs`（PowerShell 字符串无需 `\\\\`），避免误判导致无法自动重启旧 server：`scripts/e2e.ps1`
