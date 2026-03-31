@@ -216,6 +216,7 @@ try {
   $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
   $shotBridge = Join-Path $screenshotDir "kitstudio-e2e-03-bridge-debugger.png"
   $shotRemoteAttach = Join-Path $screenshotDir "kitstudio-e2e-03b-remote-attach.png"
+  $shotRemoteAttachChannels = Join-Path $screenshotDir "kitstudio-e2e-03c-remote-attach-channels.png"
   $shotHooksObserve = Join-Path $screenshotDir "kitstudio-e2e-04-ime-hooks-observe.png"
   $shotHooksIntercept = Join-Path $screenshotDir "kitstudio-e2e-05-ime-hooks-intercept.png"
   $shotAnnotated = Join-Path $screenshotDir "kitstudio-e2e-99-annotated.png"
@@ -277,7 +278,8 @@ try {
 
     if ($exitCode -ne 0) {
       $rawText = ($raw -join [Environment]::NewLine)
-      throw "agent-browser failed (exitCode=$exitCode): $rawText"
+      $argsText = ($CommandArgs -join " ")
+      throw "agent-browser failed (exitCode=$exitCode) args=[$argsText]: $rawText"
     }
 
     $jsonLine = $raw | Where-Object { $_ -match '^[\\[{]' } | Select-Object -Last 1
@@ -288,7 +290,8 @@ try {
 
     $parsed = $jsonLine | ConvertFrom-Json
     if (-not $parsed.success) {
-      throw "agent-browser error: $($parsed.error)"
+      $argsText = ($CommandArgs -join " ")
+      throw "agent-browser error args=[$argsText]: $($parsed.error)"
     }
     return $parsed.data
   }
@@ -613,6 +616,28 @@ try {
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotRemoteAttach) | Out-Null
+
+  # Remote Attach Channels list (visual): open advanced, filter, and screenshot.
+  Invoke-AgentBrowser @("scrollintoview", "#remoteAttachAdvanced") | Out-Null
+  Invoke-AgentBrowser @("click", "#remoteAttachAdvanced summary") | Out-Null
+
+  $deadline = (Get-Date).AddSeconds(12)
+  $channelsReady = $false
+  while ((Get-Date) -lt $deadline) {
+    $count = (Invoke-AgentBrowser @("get", "count", "#remoteChannelsList [data-remote-channel]")).count
+    if ([int]$count -gt 0) {
+      $channelsReady = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $channelsReady) {
+    throw "Remote Attach channels list did not load"
+  }
+
+  Invoke-AgentBrowser @("fill", "#remoteChannelsFilterInput", "bridge-debugger") | Out-Null
+  Start-Sleep -Milliseconds 200
+  Invoke-AgentBrowser @("screenshot", $shotRemoteAttachChannels) | Out-Null
 
   Write-Host "[kit-studio] e2e: simulate binding.invoke" -ForegroundColor Cyan
   Invoke-AgentBrowser @("scrollintoview", "#simulateBindingInvokeButton") | Out-Null

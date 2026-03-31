@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-03-31T15:53:44+08:00  
+> 更新时间：2026-03-31T18:01:31+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -96,7 +96,7 @@
   - UI：左侧新增 `Remote Attach` 卡片，用于订阅与实时进入 Bridge Inspector（只做抓包/验收，宿主侧接线待做）：`web/index.html`、`web/app.js`、`src/server.mjs`
 
 - Runner（IME 拟真与尺度）：
-  - Runner header 新增「缩放」「键盘」控制并持久化；默认缩放 90% 便于“输入法功能件”比例验收：`web/index.html`、`web/app.js`、`web/styles.src.css`
+  - Runner header 新增「缩放」「键盘」控制并持久化；默认缩放 80% 便于“输入法功能件”比例验收：`web/index.html`、`web/app.js`、`web/styles.src.css`
   - 键盘 mock 为装饰层：`aria-hidden` + `pointer-events:none`，不影响 iframe 可操作性。
   - 关键准则（ui-ux-pro-max）：Layout & Responsive（缩放/viewport）、Accessibility（labels + reduced-motion）。
   - 证据（截图，已忽略）：`e2e/screenshots/kitstudio-e2e-99-annotated.png`
@@ -159,3 +159,15 @@
     - Forms & Feedback：把 “alert 报错” 改为“自动补全 + 引导选择”，减少挫败与重复操作。
     - 信息层级：把高频动作（连接）保持在首屏，把发现/选择（Channels）保持在可展开区域，并提供更强的列表信息密度（但保持可读）。
     - Accessibility：列表仍为 button（可键盘/可聚焦），focus ring 与 hover 状态保持一致。
+
+- Runner（缩放 → 布局异常修复）：
+  - `device-frame-wrap` wrapper：让缩放同时影响布局尺寸，避免仅 transform 缩放导致 Runner 出现大量空白/滚动异常：`web/index.html`、`web/styles.src.css`
+  - 视角默认：非 desktop preset 默认对齐 bottom，默认缩放 80%：`web/app.js`、`web/index.html`
+  - 关键准则（ui-ux-pro-max）：Layout & Responsive（避免无意义滚动/空白），Animation（尊重 reduced-motion）。
+  - 证据（截图，已忽略）：`e2e/screenshots/kitstudio-e2e-01-home.png`
+
+- Remote Attach（Channels 更“像工具”）：
+  - server：`POST /api/attach/envelope` 允许省略 channelId（由 `origin/clientId/envelope.kitId` 推导），降低对 logcat/手抄的依赖：`src/server.mjs`
+  - UI：Channels 增加 filter 输入；列表展示 kit manifest 的 name（可读性更强）：`web/index.html`、`web/app.js`
+  - auto-pick：优先选“当前 kitId 唯一匹配”的 recent channel；其次仅在“最活跃 channel 明显领先”时自动选：`web/app.js`
+  - E2E：新增截图 `e2e/screenshots/kitstudio-e2e-03c-remote-attach-channels.png`；脚本失败时输出 agent-browser args 便于定位 selector：`scripts/e2e.ps1`

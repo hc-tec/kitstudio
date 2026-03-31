@@ -923,18 +923,6 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const body = await readJsonBody(req, { maxBytes: 2 * 1024 * 1024 });
-      const channelId = normalizeAttachChannelId(body.channelId) || normalizeAttachChannelId(url.searchParams.get("channelId"));
-      if (!channelId) {
-        return sendJson(res, 400, {
-          ok: false,
-          error: {
-            code: "attach_invalid_channel",
-            message: "attach.envelope requires a non-empty channelId.",
-            retryable: false
-          }
-        });
-      }
-
       const envelope = body.envelope;
       if (!isPlainObject(envelope)) {
         return sendJson(res, 400, {
@@ -942,6 +930,30 @@ const server = http.createServer(async (req, res) => {
           error: {
             code: "attach_invalid_envelope",
             message: "attach.envelope requires a JSON object envelope.",
+            retryable: false
+          }
+        });
+      }
+
+      const origin = safeText(body.origin) || null;
+      const clientId = safeText(body.clientId) || null;
+
+      let channelId = normalizeAttachChannelId(body.channelId) || normalizeAttachChannelId(url.searchParams.get("channelId"));
+      if (!channelId) {
+        const kitId = safeText(envelope.kitId);
+        const clientShort = clientId ? clientId.replace(/-/g, "").slice(0, 8) : "";
+        if (origin && kitId && clientShort) {
+          channelId = normalizeAttachChannelId(`${origin}:${kitId}@${clientShort}`);
+        } else if (origin && kitId) {
+          channelId = normalizeAttachChannelId(`${origin}:${kitId}`);
+        }
+      }
+      if (!channelId) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: {
+            code: "attach_invalid_channel",
+            message: "attach.envelope requires a non-empty channelId (or origin+clientId+envelope.kitId to derive one).",
             retryable: false
           }
         });
@@ -960,9 +972,6 @@ const server = http.createServer(async (req, res) => {
           }
         });
       }
-
-      const origin = safeText(body.origin) || null;
-      const clientId = safeText(body.clientId) || null;
 
       if (!isAttachAllowed({ config, origin, clientId, envelope })) {
         return sendJson(res, 403, {

@@ -34,6 +34,7 @@ const elements = {
   remoteClearChannelButton: document.getElementById("remoteClearChannelButton"),
   remoteExportChannelButton: document.getElementById("remoteExportChannelButton"),
   remoteRefreshChannelsButton: document.getElementById("remoteRefreshChannelsButton"),
+  remoteChannelsFilterInput: document.getElementById("remoteChannelsFilterInput"),
   remoteChannelsList: document.getElementById("remoteChannelsList"),
   permissionsList: document.getElementById("permissionsList"),
   grantAllButton: document.getElementById("grantAllButton"),
@@ -308,15 +309,15 @@ function initThemeControls() {
 }
 
 const RUNNER_PRESETS = {
-  "ime-panel": { width: 360, height: 320, align: "center" },
-  "ime-panel-compact": { width: 360, height: 280, align: "center" },
-  "ime-panel-wide": { width: 412, height: 320, align: "center" },
-  "ime-inline": { width: 360, height: 200, align: "center" },
+  "ime-panel": { width: 360, height: 320, align: "bottom" },
+  "ime-panel-compact": { width: 360, height: 280, align: "bottom" },
+  "ime-panel-wide": { width: 412, height: 320, align: "bottom" },
+  "ime-inline": { width: 360, height: 200, align: "bottom" },
   desktop: { width: null, height: null, align: "top" }
 };
 
 const RUNNER_SCALE_OPTIONS = [0.7, 0.8, 0.9, 1, 1.1, 1.2];
-const DEFAULT_RUNNER_SCALE = 0.9;
+const DEFAULT_RUNNER_SCALE = 0.8;
 
 const KEYBOARD_MOCK_PRESETS = {
   off: 0,
@@ -914,6 +915,147 @@ function getRemoteAttachPostUrl() {
   return new URL("/api/attach/envelope", window.location.origin).toString();
 }
 
+const remoteAttachKitLabelCache = new Map();
+const remoteAttachKitLabelInFlight = new Set();
+
+async function fetchRemoteAttachKitLabel(kitId) {
+  const resolvedKitId = safeText(kitId);
+  if (!resolvedKitId) {
+    return null;
+  }
+  try {
+    const url = new URL(`/function-kits/${encodeURIComponent(resolvedKitId)}/manifest.json`, window.location.origin);
+    const resp = await fetch(url.toString(), { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      return null;
+    }
+    const manifest = await resp.json();
+    const label = safeText(manifest?.name) || safeText(manifest?.title) || safeText(manifest?.id);
+    return label || null;
+  } catch {
+    return null;
+  }
+}
+
+function ensureRemoteAttachKitLabel(kitId) {
+  const resolvedKitId = safeText(kitId);
+  if (!resolvedKitId) {
+    return;
+  }
+  if (remoteAttachKitLabelCache.has(resolvedKitId) || remoteAttachKitLabelInFlight.has(resolvedKitId)) {
+    return;
+  }
+  remoteAttachKitLabelInFlight.add(resolvedKitId);
+  void fetchRemoteAttachKitLabel(resolvedKitId)
+    .then((label) => {
+      remoteAttachKitLabelCache.set(resolvedKitId, label);
+      remoteAttachKitLabelInFlight.delete(resolvedKitId);
+      renderRemoteAttachChannelsList();
+    })
+    .catch(() => {
+      remoteAttachKitLabelCache.set(resolvedKitId, null);
+      remoteAttachKitLabelInFlight.delete(resolvedKitId);
+    });
+}
+
+function getRemoteAttachKitLabel(kitId) {
+  const resolvedKitId = safeText(kitId);
+  if (!resolvedKitId) {
+    return null;
+  }
+  if (!remoteAttachKitLabelCache.has(resolvedKitId)) {
+    ensureRemoteAttachKitLabel(resolvedKitId);
+    return null;
+  }
+  return remoteAttachKitLabelCache.get(resolvedKitId) || null;
+}
+
+function getRemoteAttachChannelsFilterQuery() {
+  const query = safeText(elements.remoteChannelsFilterInput?.value);
+  return query ? query.trim().toLowerCase() : "";
+}
+
+function renderRemoteAttachChannelsList() {
+  if (!elements.remoteChannelsList) {
+    return;
+  }
+
+  const rawChannels = Array.isArray(state.remoteAttach.channelsCache) ? state.remoteAttach.channelsCache : [];
+  if (!rawChannels.length) {
+    elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">暂无 channels</div>`;
+    return;
+  }
+
+  const query = getRemoteAttachChannelsFilterQuery();
+  const channels = query
+    ? rawChannels.filter((channel) => {
+        const channelId = safeText(channel?.channelId);
+        const origin = safeText(channel?.lastOrigin);
+        const kitId = safeText(channel?.lastKitId);
+        const kitLabel = kitId ? getRemoteAttachKitLabel(kitId) : null;
+        const surface = safeText(channel?.lastSurface);
+        const type = safeText(channel?.lastType);
+        const clientId = safeText(channel?.lastClientId);
+        const clientShort = clientId ? clientId.replace(/-/g, "").slice(0, 8) : "";
+        const haystack = [channelId, origin, kitId, kitLabel, surface, type, clientId, clientShort]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(query);
+      })
+    : rawChannels;
+
+  if (!channels.length) {
+    elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">无匹配结果</div>`;
+    return;
+  }
+
+  const html = channels
+    .map((channel) => {
+      const channelId = safeText(channel?.channelId);
+      if (!channelId) {
+        return "";
+      }
+      const count = Number.isFinite(channel?.eventCount) ? channel.eventCount : 0;
+      const lastAt = Number.isFinite(channel?.lastReceivedAtEpochMs) ? formatTime(channel.lastReceivedAtEpochMs) : "-";
+      const origin = safeText(channel?.lastOrigin);
+      const kitId = safeText(channel?.lastKitId);
+      const kitLabel = kitId ? getRemoteAttachKitLabel(kitId) : null;
+      const surface = safeText(channel?.lastSurface);
+      const type = safeText(channel?.lastType);
+      const clientId = safeText(channel?.lastClientId);
+      const clientShort = clientId ? clientId.replace(/-/g, "").slice(0, 8) : "";
+      const meta = [
+        origin && `origin:${origin}`,
+        kitId && `kit:${kitId}`,
+        kitLabel && kitLabel !== kitId && `name:${kitLabel}`,
+        surface && `surface:${surface}`,
+        type && `type:${type}`,
+        clientShort && `client:${clientShort}`
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `
+        <button
+          type="button"
+          class="w-full text-left rounded px-2 py-1 hover:bg-accent hover:text-accent-foreground transition-colors"
+          data-remote-channel="${escapeHtml(channelId)}"
+        >
+          <div class="flex items-center gap-2">
+            <div class="flex-1 min-w-0 truncate">${escapeHtml(channelId)}</div>
+            <div class="text-muted-foreground tabular-nums">${count}</div>
+            <div class="text-muted-foreground tabular-nums">${escapeHtml(lastAt)}</div>
+          </div>
+          ${meta ? `<div class="mt-0.5 text-[10px] leading-tight text-muted-foreground truncate">${escapeHtml(meta)}</div>` : ""}
+        </button>
+      `.trim();
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  elements.remoteChannelsList.innerHTML = `<div class="grid gap-1">${html}</div>`;
+}
+
 async function fetchRemoteAttachChannels({ limit = 50 } = {}) {
   try {
     const token = getActiveRemoteAttachToken();
@@ -946,55 +1088,14 @@ async function refreshRemoteAttachChannels() {
 
   elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">loading...</div>`;
   const resp = await fetchRemoteAttachChannels({ limit: 60 });
-  const channels = resp.ok ? resp.channels : [];
-
-  if (!channels.length) {
-    elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">暂无 channels</div>`;
+  if (!resp.ok) {
+    state.remoteAttach.channelsCache = [];
+    elements.remoteChannelsList.innerHTML = `<div class="text-muted-foreground">加载失败</div>`;
     return;
   }
 
-  const html = channels
-    .map((channel) => {
-      const channelId = safeText(channel?.channelId);
-      if (!channelId) {
-        return "";
-      }
-      const count = Number.isFinite(channel?.eventCount) ? channel.eventCount : 0;
-      const lastAt = Number.isFinite(channel?.lastReceivedAtEpochMs) ? formatTime(channel.lastReceivedAtEpochMs) : "-";
-      const origin = safeText(channel?.lastOrigin);
-      const kitId = safeText(channel?.lastKitId);
-      const surface = safeText(channel?.lastSurface);
-      const type = safeText(channel?.lastType);
-      const clientId = safeText(channel?.lastClientId);
-      const clientShort = clientId ? clientId.replace(/-/g, "").slice(0, 8) : "";
-      const meta = [
-        origin && `origin:${origin}`,
-        kitId && `kit:${kitId}`,
-        surface && `surface:${surface}`,
-        type && `type:${type}`,
-        clientShort && `client:${clientShort}`
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      return `
-        <button
-          type="button"
-          class="w-full text-left rounded px-2 py-1 hover:bg-accent hover:text-accent-foreground transition-colors"
-          data-remote-channel="${escapeHtml(channelId)}"
-        >
-          <div class="flex items-center gap-2">
-            <div class="flex-1 min-w-0 truncate">${escapeHtml(channelId)}</div>
-            <div class="text-muted-foreground tabular-nums">${count}</div>
-            <div class="text-muted-foreground tabular-nums">${escapeHtml(lastAt)}</div>
-          </div>
-          ${meta ? `<div class="mt-0.5 text-[10px] leading-tight text-muted-foreground truncate">${escapeHtml(meta)}</div>` : ""}
-        </button>
-      `.trim();
-    })
-    .filter(Boolean)
-    .join("\n");
-
-  elements.remoteChannelsList.innerHTML = `<div class="grid gap-1">${html}</div>`;
+  state.remoteAttach.channelsCache = resp.channels;
+  renderRemoteAttachChannelsList();
 }
 
 async function clearRemoteAttachChannel(channelId) {
@@ -1092,6 +1193,9 @@ function disconnectRemoteAttach() {
 
 function pickBestRemoteAttachChannel(channels) {
   const list = Array.isArray(channels) ? channels.filter((c) => normalizeRemoteAttachChannel(c?.channelId)) : [];
+  if (!list.length) {
+    return null;
+  }
   if (list.length === 1) {
     return list[0];
   }
@@ -1101,11 +1205,30 @@ function pickBestRemoteAttachChannel(channels) {
   if (recent.length === 1) {
     return recent[0];
   }
+  const activeKitId = safeText(state.kitId);
+  if (activeKitId && recent.length) {
+    const sameKit = recent.filter((c) => safeText(c?.lastKitId) === activeKitId);
+    if (sameKit.length === 1) {
+      return sameKit[0];
+    }
+  }
   const androidRecent =
     recent.filter((c) => safeText(c?.lastOrigin) === "fcitx5-android" || safeText(c?.channelId)?.startsWith("android:")) ||
     [];
   if (androidRecent.length === 1) {
     return androidRecent[0];
+  }
+  if (recent.length > 1) {
+    const sorted = recent.slice().sort((a, b) => {
+      const at = Number.isFinite(a?.lastReceivedAtEpochMs) ? a.lastReceivedAtEpochMs : 0;
+      const bt = Number.isFinite(b?.lastReceivedAtEpochMs) ? b.lastReceivedAtEpochMs : 0;
+      return bt - at;
+    });
+    const firstAt = Number.isFinite(sorted?.[0]?.lastReceivedAtEpochMs) ? sorted[0].lastReceivedAtEpochMs : 0;
+    const secondAt = Number.isFinite(sorted?.[1]?.lastReceivedAtEpochMs) ? sorted[1].lastReceivedAtEpochMs : 0;
+    if (firstAt && secondAt && firstAt - secondAt >= 2000) {
+      return sorted[0];
+    }
   }
   return null;
 }
@@ -1372,6 +1495,10 @@ function initRemoteAttachControls() {
     elements.remoteRefreshChannelsButton.addEventListener("click", () => void refreshRemoteAttachChannels());
   }
 
+  if (elements.remoteChannelsFilterInput) {
+    elements.remoteChannelsFilterInput.addEventListener("input", () => renderRemoteAttachChannelsList());
+  }
+
   if (elements.remoteChannelsList) {
     elements.remoteChannelsList.addEventListener("click", (event) => {
       const target = event.target && event.target.closest ? event.target.closest("[data-remote-channel]") : null;
@@ -1454,7 +1581,8 @@ const state = {
     lastError: null,
     connectedAtEpochMs: null,
     flashToken: null,
-    seenEventIds: new Set()
+    seenEventIds: new Set(),
+    channelsCache: []
   },
   requestedPermissions: [],
   grantedPermissions: new Set(),

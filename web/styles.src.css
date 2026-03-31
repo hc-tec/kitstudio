@@ -187,6 +187,13 @@
     @apply w-full h-full border-0 bg-background;
   }
 
+  .device-frame-wrap {
+    width: calc((var(--device-width, 360px) + 56px) * var(--runner-scale, 1));
+    height: calc((var(--device-height, 760px) + 56px) * var(--runner-scale, 1));
+    @apply flex items-center justify-center;
+    overflow: hidden;
+  }
+
   .device-frame {
     width: calc(var(--device-width, 360px) + 56px);
     height: calc(var(--device-height, 760px) + 56px);
@@ -328,6 +335,12 @@
 
   .dark .device-ime-slot {
     background: linear-gradient(to top, hsl(var(--background) / 0.92), transparent 55%);
+  }
+
+  .runner-stage[data-preset="desktop"] .device-frame-wrap {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
   }
 
   .runner-stage[data-preset="desktop"] .device-frame {

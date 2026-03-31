@@ -837,6 +837,15 @@ body {
   background-color: hsl(var(--background));
 }
 
+.device-frame-wrap {
+  width: calc((var(--device-width, 360px) + 56px) * var(--runner-scale, 1));
+  height: calc((var(--device-height, 760px) + 56px) * var(--runner-scale, 1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
 .device-frame {
   width: calc(var(--device-width, 360px) + 56px);
   height: calc(var(--device-height, 760px) + 56px);
@@ -1003,6 +1012,12 @@ body {
 
 .dark .device-ime-slot {
   background: linear-gradient(to top, hsl(var(--background) / 0.92), transparent 55%);
+}
+
+.runner-stage[data-preset="desktop"] .device-frame-wrap {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
 .runner-stage[data-preset="desktop"] .device-frame {
@@ -1529,6 +1544,10 @@ body {
   position: fixed;
 }
 
+.mt-0\.5 {
+  margin-top: 0.125rem;
+}
+
 .mt-1 {
   margin-top: 0.25rem;
 }
@@ -1731,6 +1750,10 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
 }
 
+.text-\[10px\] {
+  font-size: 10px;
+}
+
 .text-sm {
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -1748,6 +1771,10 @@ body {
 .tabular-nums {
   --tw-numeric-spacing: tabular-nums;
   font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+}
+
+.leading-tight {
+  line-height: 1.25;
 }
 
 .text-muted-foreground {

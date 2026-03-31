@@ -120,10 +120,11 @@
               id="remoteChannelInput"
               class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               type="text"
-              placeholder="remote-channel"
+              placeholder="留空=自动选择最近活跃 channel"
               aria-label="Remote attach channel"
             />
           </label>
+          <div class="hint">提示：channel 留空也可以直接连接；会自动选择最近活跃的 channel，或展开列表让你选择。</div>
 
           <div class="row row--tight flex-nowrap">
             <button
@@ -215,6 +216,16 @@
                 </button>
               </div>
               <div class="hint mono">GET /api/attach/channels · DELETE /api/attach/channel?channelId=...</div>
+              <label class="block">
+                <div class="muted">filter</div>
+                <input
+                  id="remoteChannelsFilterInput"
+                  class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  type="search"
+                  placeholder="origin / kit / client / channelId"
+                  aria-label="Remote attach channels filter"
+                />
+              </label>
               <div
                 id="remoteChannelsList"
                 class="rounded-md border border-input bg-background/40 p-2 text-xs font-mono max-h-[140px] overflow-auto"
@@ -359,35 +370,37 @@
             </label>
           </div>
         </div>
-        <div id="runnerStage" class="runner-stage" data-preset="ime-panel" data-align="center">
-          <div id="deviceFrame" class="device-frame">
-            <div class="device-bezel">
-              <div class="device-screen">
-                <div class="device-statusbar" aria-hidden="true">
-                  <div class="device-status-left">9:41</div>
-                  <div class="device-status-right">
-                    <span class="device-dot"></span>
-                    <span class="device-dot"></span>
-                    <span class="device-dot"></span>
+        <div id="runnerStage" class="runner-stage" data-preset="ime-panel" data-align="bottom">
+          <div id="deviceFrame" class="device-frame-wrap">
+            <div class="device-frame">
+              <div class="device-bezel">
+                <div class="device-screen">
+                  <div class="device-statusbar" aria-hidden="true">
+                    <div class="device-status-left">9:41</div>
+                    <div class="device-status-right">
+                      <span class="device-dot"></span>
+                      <span class="device-dot"></span>
+                      <span class="device-dot"></span>
+                    </div>
                   </div>
-                </div>
-                <div class="device-app" aria-hidden="true">
-                  <div class="device-app-header">
-                    <div class="device-app-title"></div>
-                    <div class="device-app-chip"></div>
+                  <div class="device-app" aria-hidden="true">
+                    <div class="device-app-header">
+                      <div class="device-app-title"></div>
+                      <div class="device-app-chip"></div>
+                    </div>
+                    <div class="device-app-cards">
+                      <div class="device-app-card"></div>
+                      <div class="device-app-card"></div>
+                      <div class="device-app-card"></div>
+                      <div class="device-app-card"></div>
+                    </div>
                   </div>
-                  <div class="device-app-cards">
-                    <div class="device-app-card"></div>
-                    <div class="device-app-card"></div>
-                    <div class="device-app-card"></div>
-                    <div class="device-app-card"></div>
+                  <div class="device-ime-slot">
+                    <div id="runnerViewport" class="runner-viewport">
+                      <iframe id="kitFrame" title="kit" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+                    </div>
+                    <div id="keyboardMock" class="keyboard-mock" aria-hidden="true" hidden></div>
                   </div>
-                </div>
-                <div class="device-ime-slot">
-                  <div id="runnerViewport" class="runner-viewport">
-                    <iframe id="kitFrame" title="kit" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
-                  </div>
-                  <div id="keyboardMock" class="keyboard-mock" aria-hidden="true" hidden></div>
                 </div>
               </div>
             </div>
