@@ -114,6 +114,22 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - `TODO/function-kits`（浏览器式 kit UI）
 - `TODO/function-kit-runtime-sdk`（浏览器 bundle）
 
+## Capability allowlist（可选，安全）
+
+如需按能力粒度禁用某些 server API（例如禁用 `network.fetch` / 文件上传），可在 `kitstudio.config.json` 增加：
+
+```json
+{
+  "capabilities": {
+    "allow": ["network.fetch", "files", "kit-packages"],
+    "deny": ["network.fetch"]
+  }
+}
+```
+
+- `allow` 非空时为白名单；`deny` 永远优先生效。
+- 当前覆盖：`/api/network/fetch`、`/api/files*`、`/api/kit-packages*`。
+
 ## 文档
 
 - `docs/ARCHITECTURE.md`

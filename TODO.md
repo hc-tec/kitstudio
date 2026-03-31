@@ -71,7 +71,7 @@
   - [x] Web 端基础护栏：仅接受来自 kit iframe 的同源 postMessage（origin+source 校验）
   - [x] 禁止下载（Electron）：阻止所有下载；导出会话/导出 channel 改为 Save Dialog 写文件（避免依赖 blob download）
   - [x] Remote Attach allowlist（origin/clientId/kitId）：`kitstudio.config.json` 的 `attach.allow*`
-  - [ ] Capability allowlist（origin/capabilities）：按能力粒度限制 kit 的外部访问/下载/网络等（待做）
+  - [x] Capability allowlist（origin/capabilities）：按能力粒度限制 kit 的外部访问/下载/网络等（`kitstudio.config.json capabilities.allow/deny`，覆盖 `/api/network/fetch`、`/api/files*`、`/api/kit-packages*`）
 
 ## Phase 3（真机闭环：宿主接线 + 项目化 + 可发布）
 

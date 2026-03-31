@@ -196,4 +196,9 @@
 
 - 回放体验小修：导入 `kind=kitstudio.attach.channel` 时，若 snapshot 记录 `surface=panel/inline`，会自动切换 Runner 视角预设（不持久化，避免影响用户默认偏好）：`web/app.js`
 
+- 安全模型补齐：Capability allowlist（按能力粒度禁用 server API）
+  - 配置：`kitstudio.config.json capabilities.allow/deny`
+  - 覆盖：`/api/network/fetch`、`/api/files*`、`/api/kit-packages*`（并在 `/api/health` 输出当前 allow/deny）
+  - 代码与文档：`src/server.mjs`、`README.md`
+
 - E2E 脚本修正：`Stop-KitStudioServerOnPort` 的 kit-studio 进程识别改为匹配 `src\\server.mjs`（PowerShell 字符串无需 `\\\\`），避免误判导致无法自动重启旧 server：`scripts/e2e.ps1`

@@ -43,6 +43,26 @@ function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isCapabilityAllowed(config, capability) {
+  const name = safeText(capability);
+  if (!name) {
+    return true;
+  }
+
+  const allow = config?.capabilities?.allow;
+  const deny = config?.capabilities?.deny;
+
+  if (Array.isArray(deny) && deny.includes(name)) {
+    return false;
+  }
+
+  if (Array.isArray(allow) && allow.length > 0) {
+    return allow.includes(name);
+  }
+
+  return true;
+}
+
 function resolveMaybeRelative(baseDir, value) {
   if (typeof value !== "string" || !value.trim()) {
     return null;
@@ -84,6 +104,10 @@ async function loadConfig() {
   const allowClientIds = Array.isArray(attach.allowClientIds) ? attach.allowClientIds.map((v) => safeText(v)).filter(Boolean) : null;
   const allowKitIds = Array.isArray(attach.allowKitIds) ? attach.allowKitIds.map((v) => safeText(v)).filter(Boolean) : null;
 
+  const capabilities = config.capabilities && typeof config.capabilities === "object" ? config.capabilities : {};
+  const capAllow = Array.isArray(capabilities.allow) ? capabilities.allow.map((v) => safeText(v)).filter(Boolean) : null;
+  const capDeny = Array.isArray(capabilities.deny) ? capabilities.deny.map((v) => safeText(v)).filter(Boolean) : null;
+
   return {
     host,
     port: Number.isFinite(port) ? port : 39001,
@@ -96,6 +120,10 @@ async function loadConfig() {
       allowOrigins: allowOrigins && allowOrigins.length ? allowOrigins : null,
       allowClientIds: allowClientIds && allowClientIds.length ? allowClientIds : null,
       allowKitIds: allowKitIds && allowKitIds.length ? allowKitIds : null
+    },
+    capabilities: {
+      allow: capAllow && capAllow.length ? capAllow : null,
+      deny: capDeny && capDeny.length ? capDeny : null
     }
   };
 }
@@ -1023,6 +1051,10 @@ const server = http.createServer(async (req, res) => {
         seq: attachEventSeq,
         eventLimit: ATTACH_EVENT_LIMIT,
         authRequired: Boolean(config.attach.token)
+      },
+      capabilities: {
+        allow: config.capabilities?.allow || null,
+        deny: config.capabilities?.deny || null
       }
     });
   }
@@ -1262,10 +1294,30 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/files" && req.method === "GET") {
+    if (!isCapabilityAllowed(config, "files")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "files API is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
     return sendJson(res, 200, { ok: true, files: listFilestoreEntries() });
   }
 
   if (pathname === "/api/files" && req.method === "POST") {
+    if (!isCapabilityAllowed(config, "files")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "files API is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
     const headerName = req.headers["x-kitstudio-file-name"];
     const headerMime = req.headers["x-kitstudio-file-mime"];
     let name = safeText(Array.isArray(headerName) ? headerName[0] : headerName) || "file";
@@ -1306,6 +1358,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith("/api/files/")) {
+    if (!isCapabilityAllowed(config, "files")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "files API is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
     const fileId = safeText(pathname.slice("/api/files/".length));
     if (!fileId) {
       return sendJson(res, 404, { ok: false, error: { code: "file_not_found", message: "file not found" } });
@@ -1343,6 +1405,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/network/fetch" && req.method === "POST") {
+    if (!isCapabilityAllowed(config, "network.fetch")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "network.fetch is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
     try {
       const body = await readJsonBody(req, { maxBytes: 2 * 1024 * 1024 });
       const result = await performNetworkFetch({ url: body.url, init: body.init });
@@ -1363,6 +1435,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/kit-packages" && req.method === "GET") {
+    if (!isCapabilityAllowed(config, "kit-packages")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "kit-packages API is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
     const mountRoot = config.mounts.functionKitsRoot;
     if (!mountRoot) {
       return sendJson(res, 200, { packages: [], errors: ["function-kits mount is not configured"] });
@@ -1416,6 +1498,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith("/api/kit-packages/") && req.method === "GET") {
+    if (!isCapabilityAllowed(config, "kit-packages")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "kit-packages API is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
     const mountRoot = config.mounts.functionKitsRoot;
     if (!mountRoot) {
       return sendText(res, 500, "function-kits mount is not configured");
