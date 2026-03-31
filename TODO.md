@@ -76,7 +76,7 @@
 ## Phase 3（真机闭环：宿主接线 + 项目化 + 可发布）
 
 - [ ] Host Adapter（Android/Windows）把真实 envelopes 推送到 KitStudio：
-  - [ ] Android（fcitx5-android）：在 host service/bridge 层增加可开关的 Remote Attach transport（HTTP / WebSocket）
+  - [x] Android（fcitx5-android）：在 host service/bridge 层增加可开关的 Remote Attach transport（HTTP 已落地；WebSocket 待做）
   - [ ] Windows（WebView2）：在 host runner 增加 transport（HTTP / WebSocket）
   - [ ] channel 生成与绑定策略：同设备/同 app/同 kit 的 session 如何映射到 channelId
   - [ ] 断线重连 + 去重（eventId/seq）+ backfill（history）策略
