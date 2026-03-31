@@ -172,7 +172,7 @@
   - auto-pick：优先选“当前 kitId 唯一匹配”的 recent channel；其次仅在“最活跃 channel 明显领先”时自动选：`web/app.js`
   - E2E：新增截图 `e2e/screenshots/kitstudio-e2e-03c-remote-attach-channels.png`；脚本失败时输出 agent-browser args 便于定位 selector：`scripts/e2e.ps1`
 
-## 2026-03-31
+### Kit Packages
 
 - Kit Packages（Catalog/ZIP 分发，对接 Android Download Center）：
   - UI：左侧新增 `Packages` 面板（复制 Catalog URL + 单 kit 的 ZIP URL；支持 filter）：`web/index.html`、`web/app.js`
