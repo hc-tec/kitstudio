@@ -92,6 +92,16 @@
 - [ ] 发布与分发：
   - [ ] Electron 打包（可选）：生成可分发安装包（含 auto-update 预留）
   - [x] 版本标识：`/api/health` 输出版本号/commit（并在 UI 顶部显示）
+  - [ ] Kit 安装包（ZIP）打包/分发（服务 Android Download Center）：
+    - [ ] pack：为 workspace 下的 kit 生成“可安装 ZIP”（推荐 zip 顶层目录为 `<kitId>/...`，排除 `tests/tools/skills/node_modules/.git` 等）
+      - 规范：`../../../function-kits/KIT_PACKAGE_SPEC.md`
+      - 说明（IP/安全现实）：`../../../function-kits/DISTRIBUTION_AND_IP.md`
+    - [ ] serve：
+      - [ ] `GET /api/kit-packages`：列出可打包 kits + 元数据（`kitId/name/version/sizeBytes/sha256/updatedAt`）
+      - [ ] `GET /api/kit-packages/<kitId>.zip`：下载 zip（可缓存/ETag）
+      - [ ] `GET /api/kit-packages/<kitId>.json`：仅 metadata（含 sha256）
+    - [ ] UI：提供每个 kit 的 Install URL（可复制；可选二维码），用于手机端粘贴到 Android 下载中心
+    - [ ] 验收：Android（fcitx5-android，含下载中心版本）可通过 URL 安装并打开 kit；Remote Attach 仍可抓包
 - [ ] 安全与隔离：
   - [x] Remote Attach allowlist：按 `origin/clientId/kitId` 控制是否接收/注入（`kitstudio.config.json`）
   - [ ] 输入法宿主接线鉴权：
