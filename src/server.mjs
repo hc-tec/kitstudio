@@ -845,7 +845,13 @@ const server = http.createServer(async (req, res) => {
         channelId: channel.channelId,
         eventCount: channel.events.length,
         lastReceivedAtEpochMs: Number.isFinite(last?.receivedAtEpochMs) ? last.receivedAtEpochMs : null,
-        lastReceivedAt: safeText(last?.receivedAt) || null
+        lastReceivedAt: safeText(last?.receivedAt) || null,
+        lastOrigin: safeText(last?.origin) || null,
+        lastClientId: safeText(last?.clientId) || null,
+        lastDirection: safeText(last?.direction) || null,
+        lastKitId: safeText(last?.envelope?.kitId) || null,
+        lastSurface: safeText(last?.envelope?.surface) || null,
+        lastType: safeText(last?.envelope?.type) || null
       });
     }
 

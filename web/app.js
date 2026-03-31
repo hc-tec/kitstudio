@@ -961,6 +961,21 @@ async function refreshRemoteAttachChannels() {
       }
       const count = Number.isFinite(channel?.eventCount) ? channel.eventCount : 0;
       const lastAt = Number.isFinite(channel?.lastReceivedAtEpochMs) ? formatTime(channel.lastReceivedAtEpochMs) : "-";
+      const origin = safeText(channel?.lastOrigin);
+      const kitId = safeText(channel?.lastKitId);
+      const surface = safeText(channel?.lastSurface);
+      const type = safeText(channel?.lastType);
+      const clientId = safeText(channel?.lastClientId);
+      const clientShort = clientId ? clientId.replace(/-/g, "").slice(0, 8) : "";
+      const meta = [
+        origin && `origin:${origin}`,
+        kitId && `kit:${kitId}`,
+        surface && `surface:${surface}`,
+        type && `type:${type}`,
+        clientShort && `client:${clientShort}`
+      ]
+        .filter(Boolean)
+        .join(" · ");
       return `
         <button
           type="button"
@@ -972,6 +987,7 @@ async function refreshRemoteAttachChannels() {
             <div class="text-muted-foreground tabular-nums">${count}</div>
             <div class="text-muted-foreground tabular-nums">${escapeHtml(lastAt)}</div>
           </div>
+          ${meta ? `<div class="mt-0.5 text-[10px] leading-tight text-muted-foreground truncate">${escapeHtml(meta)}</div>` : ""}
         </button>
       `.trim();
     })
@@ -1074,11 +1090,47 @@ function disconnectRemoteAttach() {
   }
 }
 
-function connectRemoteAttach(channelId) {
-  const normalized = normalizeRemoteAttachChannel(channelId) || normalizeRemoteAttachChannel(elements.remoteChannelInput?.value);
+function pickBestRemoteAttachChannel(channels) {
+  const list = Array.isArray(channels) ? channels.filter((c) => normalizeRemoteAttachChannel(c?.channelId)) : [];
+  if (list.length === 1) {
+    return list[0];
+  }
+  const now = Date.now();
+  const recent =
+    list.filter((c) => Number.isFinite(c?.lastReceivedAtEpochMs) && now - c.lastReceivedAtEpochMs < 45_000) || [];
+  if (recent.length === 1) {
+    return recent[0];
+  }
+  const androidRecent =
+    recent.filter((c) => safeText(c?.lastOrigin) === "fcitx5-android" || safeText(c?.channelId)?.startsWith("android:")) ||
+    [];
+  if (androidRecent.length === 1) {
+    return androidRecent[0];
+  }
+  return null;
+}
+
+async function connectRemoteAttach(channelId) {
+  let normalized = normalizeRemoteAttachChannel(channelId) || normalizeRemoteAttachChannel(elements.remoteChannelInput?.value);
   if (!normalized) {
-    alert("Remote Attach channel 不能为空。");
-    return;
+    const resp = await fetchRemoteAttachChannels({ limit: 20 });
+    const pick = resp.ok ? pickBestRemoteAttachChannel(resp.channels) : null;
+    const pickedChannelId = safeText(pick?.channelId);
+    const pickedNormalized = normalizeRemoteAttachChannel(pickedChannelId);
+    if (pickedNormalized) {
+      normalized = pickedNormalized;
+      if (elements.remoteChannelInput) {
+        elements.remoteChannelInput.value = pickedChannelId;
+      }
+      flashRemoteAttachHint("已自动选择最近的 channel。");
+    } else {
+      if (elements.remoteAttachAdvanced) {
+        elements.remoteAttachAdvanced.open = true;
+      }
+      await refreshRemoteAttachChannels();
+      flashRemoteAttachHint("请选择一个 channel（高级 / Channels 列表）。");
+      return;
+    }
   }
 
   const token = getActiveRemoteAttachToken();
@@ -1238,7 +1290,7 @@ function initRemoteAttachControls() {
 
   updateRemoteAttachUi();
 
-  elements.remoteConnectButton.addEventListener("click", () => connectRemoteAttach(elements.remoteChannelInput.value));
+  elements.remoteConnectButton.addEventListener("click", () => void connectRemoteAttach(elements.remoteChannelInput.value));
   elements.remoteDisconnectButton.addEventListener("click", () => disconnectRemoteAttach());
   elements.remoteModeSelect.addEventListener("change", () => applyRemoteAttachMode(elements.remoteModeSelect.value, { persist: true }));
 
@@ -1327,10 +1379,21 @@ function initRemoteAttachControls() {
       if (!channelId) {
         return;
       }
+      const normalized = normalizeRemoteAttachChannel(channelId);
+      if (normalized && state.remoteAttach.connected && normalizeRemoteAttachChannel(state.remoteAttach.channelId) === normalized) {
+        if (elements.remoteAttachAdvanced) {
+          elements.remoteAttachAdvanced.open = false;
+        }
+        return;
+      }
       elements.remoteChannelInput.value = channelId;
       state.remoteAttach.channelId = channelId;
       persistRemoteAttachChannel(channelId);
       updateRemoteAttachUi();
+      if (elements.remoteAttachAdvanced) {
+        elements.remoteAttachAdvanced.open = false;
+      }
+      void connectRemoteAttach(channelId);
     });
   }
 
