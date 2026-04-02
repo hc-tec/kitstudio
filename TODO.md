@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-01T07:22:45+08:00
+> 更新时间：2026-04-02T17:03:17+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -52,13 +52,13 @@
   - [x] `input.observe.best_effort.*`：启用后对 Target Input 变更做节流 `context.sync` 推送（best-effort）
   - [x] `composer.*` → `composer.state.sync`（保持 editable/composer 链路可用）
   - [x] 宿主主动事件：提供按钮模拟 `binding.invoke` 与 `send.intercept.ime_action.intent`（用于 bridge-debugger/拦截器调试）
-- [ ] Host Simulator：支持“下载中心/商店 UI 做成 Store Kit”的特权管理接口（用于开发/回放）
+- [x] Host Simulator：支持“下载中心/商店 UI 做成 Store Kit”的特权管理接口（用于开发/回放）
   - 需求文档：`../../../function-kits/store/DOWNLOAD_CENTER_AS_KIT.md`
-  - [ ] `kits.sync.request` / `kits.sync`（已安装/内置 kits 列表 + enabled/pinned/permissions 摘要）
-  - [ ] `kits.install`（from url/fileId/catalog）→ task + 进度模拟 + 安装完成后触发 `kits.sync`
-  - [ ] `kits.uninstall` / `kits.settings.update`（enabled/pinned/permissionOverrides）
-  - [ ] （可选）`catalog.*`（sources/get/set/refresh/sync）：用于模拟多目录源与错误态
-  - [ ] （P1）`files.download` + `files.getUrl`：把远程图标/截图下载到 FileStore 并给 kit 返回“可在 iframe 内加载的本地 URL”（对齐 Android WebView 的“禁止外网资源加载”模型）
+  - [x] `kits.sync.request` / `kits.sync`（已安装/内置 kits 列表 + enabled/pinned/permissions 摘要）
+  - [x] `kits.install`（from url/fileId/catalog）→ task + 进度模拟 + 安装完成后触发 `kits.sync`
+  - [x] `kits.uninstall` / `kits.settings.update`（enabled/pinned/permissionOverrides）
+  - [x] `catalog.*`（sources/get/set/refresh/sync）：用于模拟多目录源与错误态
+  - [x] `files.download` + `files.getUrl`：把远程图标/截图下载到 FileStore 并给 kit 返回“可在 iframe 内加载的本地 URL”（对齐 Android WebView 的“禁止外网资源加载”模型）
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 

@@ -240,6 +240,8 @@ try {
   $shotRunnerControls = Join-Path $screenshotDir "kitstudio-e2e-00-runner-controls.png"
   $shotPackages = Join-Path $screenshotDir "kitstudio-e2e-01b-packages.png"
   $shotWorkspaceImport = Join-Path $screenshotDir "kitstudio-e2e-01c-workspace-import.png"
+  $shotStoreKitManage = Join-Path $screenshotDir "kitstudio-e2e-01d-store-kit-manage.png"
+  $shotStoreKitDetail = Join-Path $screenshotDir "kitstudio-e2e-01e-store-kit-detail.png"
   $shotUpload = Join-Path $screenshotDir "kitstudio-e2e-02-file-upload-lab.png"
   $shotDelayTaskDebug = Join-Path $screenshotDir "kitstudio-e2e-02a-delay-task-detect.png"
   $shotTaskCancelDebug = Join-Path $screenshotDir "kitstudio-e2e-02aa-task-cancel-failed.png"
@@ -461,6 +463,21 @@ try {
 (() => {
   try { localStorage.removeItem('kitstudio.remoteAttach.token'); } catch {}
   try { localStorage.removeItem('kitstudio.remoteAttach.channelId'); } catch {}
+  try { localStorage.removeItem('kitstudio.storeKit.simState'); } catch {}
+  try {
+    if (typeof state !== 'undefined' && state && state.storeKit) {
+      state.storeKit.loaded = false;
+      state.storeKit.kits = [];
+      state.storeKit.catalog = state.storeKit.catalog || {};
+      state.storeKit.catalog.sources = [];
+      state.storeKit.catalog.packages = [];
+      state.storeKit.catalog.lastError = null;
+      state.storeKit.catalog.lastRefreshedAt = null;
+      if (typeof initStoreKitSimState === 'function') {
+        initStoreKitSimState(Array.isArray(state.availableKits) ? state.availableKits : []);
+      }
+    }
+  } catch {}
   try {
     const tokenInput = document.querySelector('#remoteTokenInput');
     if (tokenInput) {
@@ -546,15 +563,234 @@ try {
     Start-Sleep -Milliseconds 200
   }
   $null = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const input = document.querySelector('#packagesFilterInput');
-  if (!input) return false;
+ (() => {
+   const input = document.querySelector('#packagesFilterInput');
+   if (!input) return false;
   input.value = '';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
-})()
+ })()
 "@
   Invoke-AgentBrowser @("screenshot", $shotPackages) | Out-Null
+
+  Write-Host "[kit-studio] e2e: open kit kit-store (kits.manage + catalog simulation)" -ForegroundColor Cyan
+  Invoke-AgentBrowser @("select", "#kitSelect", "kit-store") | Out-Null
+  Invoke-AgentBrowser @("click", "#openKitButton") | Out-Null
+  Invoke-AgentBrowser @("wait", "iframe#kitFrame[src*='kit-store']") | Out-Null
+  $null = Wait-SessionReady
+
+  # Ensure Store UI renders cards (Manage tab uses installed list, not catalog fetch).
+  $clickedManageTab = Invoke-AgentBrowserEvalResult -Script @"
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn =
+     doc &&
+     Array.from(doc.querySelectorAll('button.store-tab')).find((el) =>
+       (el.textContent || '').trim().includes('管理')
+     );
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
+"@
+  if (-not $clickedManageTab) {
+    throw "kit-store manage tab not found"
+  }
+
+  $deadline = (Get-Date).AddSeconds(30)
+  $hasCards = $false
+  while ((Get-Date) -lt $deadline) {
+    $count = Invoke-AgentBrowserEvalResult -Script @"
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const section = doc && doc.querySelector('section.store-list[aria-label=\"manage list\"]:not([hidden])');
+   return section ? section.querySelectorAll('.kit-card').length : 0;
+ })()
+"@
+    if ([int]$count -gt 0) {
+      $hasCards = $true
+      break
+    }
+    Start-Sleep -Milliseconds 250
+  }
+  if (-not $hasCards) {
+    throw "kit-store did not render any kit cards"
+  }
+  Invoke-AgentBrowser @("screenshot", $shotStoreKitManage) | Out-Null
+
+  # Try installing one package from Discover tab (requires catalog.refresh + kits.install).
+  $null = Invoke-AgentBrowserEvalResult -Script @"
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn =
+     doc &&
+     Array.from(doc.querySelectorAll('button.store-tab')).find((el) =>
+       (el.textContent || '').trim().includes('发现')
+     );
+   if (btn) btn.click();
+   return true;
+ })()
+"@
+
+  $deadline = (Get-Date).AddSeconds(30)
+  $installTargetKitId = ""
+  while ((Get-Date) -lt $deadline) {
+    $installTargetKitId = [string](Invoke-AgentBrowserEvalResult -Script @"
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const list = doc && doc.querySelector('section.store-list[aria-label=\"discover list\"]:not([hidden])');
+   const getBtn = list && list.querySelector('button.kit-action--get');
+   if (!getBtn) return '';
+   const card = getBtn.closest('.kit-card');
+   const kitId = card && card.dataset && card.dataset.kitId ? card.dataset.kitId : '';
+   getBtn.click();
+  return kitId || '';
+})()
+"@)
+    if ($installTargetKitId) { break }
+    Start-Sleep -Milliseconds 250
+  }
+
+  if ($installTargetKitId) {
+    Start-Sleep -Milliseconds 900
+
+    $installToast = [string](Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const toast = doc && doc.querySelector('#toast');
+  return toast ? ((toast.textContent || '').trim()) : '';
+})()
+"@)
+    if (-not $installToast -or ($installToast -notlike "*已安装*")) {
+      throw "kit-store install did not succeed (toast='$installToast', kitId=$installTargetKitId)"
+    }
+
+    # Open detail for the installed kit and ensure uninstall exists (userInstalled only).
+    $wantedKitId = $installTargetKitId | ConvertTo-Json -Compress
+
+    $deadline = (Get-Date).AddSeconds(20)
+    $openedDetail = $false
+    while ((Get-Date) -lt $deadline) {
+      $openedDetail = Invoke-AgentBrowserEvalResult -Script @"
+ (() => {
+   const wanted = $wantedKitId;
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const manageBtn =
+     doc &&
+     Array.from(doc.querySelectorAll('button.store-tab')).find((el) =>
+       (el.textContent || '').trim().includes('管理')
+     );
+   if (manageBtn) manageBtn.click();
+   const selector = '.kit-card[data-kit-id=\"' + wanted + '\"]';
+   const list = doc && doc.querySelector('section.store-list[aria-label=\"manage list\"]:not([hidden])');
+   const card = list && list.querySelector(selector);
+   if (!card) return false;
+   card.click();
+   return true;
+ })()
+"@
+      if ($openedDetail) { break }
+      Start-Sleep -Milliseconds 250
+    }
+    if (-not $openedDetail) {
+      throw "kit-store detail open failed for kitId=$installTargetKitId"
+    }
+
+    $deadline = (Get-Date).AddSeconds(15)
+    $detailRouteReady = $false
+    while ((Get-Date) -lt $deadline) {
+      $detailRouteReady = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const app = doc && doc.querySelector('#app');
+  return Boolean(app && app.dataset && app.dataset.route === 'detail');
+})()
+"@
+      if ($detailRouteReady) { break }
+      Start-Sleep -Milliseconds 200
+    }
+    if (-not $detailRouteReady) {
+      throw "kit-store detail route not reached"
+    }
+
+    $clickedSecurityTab = Invoke-AgentBrowserEvalResult -Script @"
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn =
+     doc &&
+     Array.from(doc.querySelectorAll('nav.segmented button.segment')).find((el) =>
+       (el.textContent || '').trim().includes('安全')
+     );
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
+"@
+    if (-not $clickedSecurityTab) {
+      throw "kit-store security tab not found"
+    }
+
+    $deadline = (Get-Date).AddSeconds(15)
+    $uninstallReady = $false
+    while ((Get-Date) -lt $deadline) {
+      $uninstallReady = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  return Boolean(doc && doc.querySelector('button.uninstall'));
+})()
+"@
+      if ($uninstallReady) { break }
+      Start-Sleep -Milliseconds 200
+    }
+    if (-not $uninstallReady) {
+      throw "kit-store security tab did not show uninstall button"
+    }
+
+    Invoke-AgentBrowser @("screenshot", $shotStoreKitDetail) | Out-Null
+
+    $clickedUninstall = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('button.uninstall');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+    if (-not $clickedUninstall) {
+      throw "kit-store uninstall button missing"
+    }
+
+    $deadline = (Get-Date).AddSeconds(15)
+    $returnedHome = $false
+    while ((Get-Date) -lt $deadline) {
+      $returnedHome = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const app = doc && doc.querySelector('#app');
+  return Boolean(app && app.dataset && app.dataset.route === 'home');
+})()
+"@
+      if ($returnedHome) { break }
+      Start-Sleep -Milliseconds 200
+    }
+    if (-not $returnedHome) {
+      throw "kit-store uninstall did not return to home view"
+    }
+  } else {
+    Write-Host "[kit-studio] e2e: kit-store has no installable packages (skip install/uninstall)" -ForegroundColor Yellow
+  }
 
   Write-Host "[kit-studio] e2e: open kit file-upload-lab" -ForegroundColor Cyan
   Invoke-AgentBrowser @("select", "#kitSelect", "file-upload-lab") | Out-Null
@@ -601,17 +837,19 @@ try {
   $ready = $false
   while ((Get-Date) -lt $deadline) {
     $ready = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  return Boolean(doc && doc.querySelector('#pickFileButton'));
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   if (!doc) return false;
+   const btn = Array.from(doc.querySelectorAll('button')).find((el) => (el.textContent || '').trim() === '选择文件');
+   return Boolean(btn);
+ })()
 "@
     if ($ready) { break }
     Start-Sleep -Milliseconds 200
   }
   if (-not $ready) {
-    throw "kit iframe did not become ready in time (#pickFileButton missing)"
+    throw "kit iframe did not become ready in time (pick files button missing)"
   }
 
   $heading = Invoke-AgentBrowserEvalResult -Script @"
@@ -629,43 +867,43 @@ try {
   # Exercise kit actions that hit host APIs: settings.open + storage.get/set.
   Write-Host "[kit-studio] e2e: settings.open + storage.get/set" -ForegroundColor Cyan
   $clickedOpenSettings = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#openSettingsButton');
-  if (!btn) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button')).find((el) => (el.textContent || '').trim().includes('宿主设置'));
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
 "@
   if (-not $clickedOpenSettings) {
-    throw "openSettingsButton not found in kit iframe"
+    throw "open settings button not found in kit iframe"
   }
 
   $clickedSaveSettings = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#saveSettingsButton');
-  if (!btn) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button')).find((el) => (el.textContent || '').trim().includes('保存到 storage'));
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
 "@
   if (-not $clickedSaveSettings) {
-    throw "saveSettingsButton not found in kit iframe"
+    throw "save settings button not found in kit iframe"
   }
   $deadline = (Get-Date).AddSeconds(10)
   $savedOk = $false
   while ((Get-Date) -lt $deadline) {
     $savedOk = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const log = doc && doc.querySelector('#logOutput');
-  const text = log ? (log.textContent || '') : '';
-  return text.includes('saved storage settings');
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const log = doc && doc.querySelector('pre.code.log');
+   const text = log ? (log.textContent || '') : '';
+   return text.includes('saved storage settings');
+ })()
 "@
     if ($savedOk) { break }
     Start-Sleep -Milliseconds 200
@@ -675,29 +913,29 @@ try {
   }
 
   $clickedLoadSettings = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#loadSettingsButton');
-  if (!btn) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button')).find((el) => (el.textContent || '').trim().includes('从 storage 恢复'));
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
 "@
   if (-not $clickedLoadSettings) {
-    throw "loadSettingsButton not found in kit iframe"
+    throw "load settings button not found in kit iframe"
   }
   $deadline = (Get-Date).AddSeconds(10)
   $loadedOk = $false
   while ((Get-Date) -lt $deadline) {
     $loadedOk = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const log = doc && doc.querySelector('#logOutput');
-  const text = log ? (log.textContent || '') : '';
-  return text.includes('loaded storage settings');
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const log = doc && doc.querySelector('pre.code.log');
+   const text = log ? (log.textContent || '') : '';
+   return text.includes('loaded storage settings');
+ })()
 "@
     if ($loadedOk) { break }
     Start-Sleep -Milliseconds 200
@@ -709,17 +947,17 @@ try {
   # files.pick flow: click kit button -> confirm host dialog -> upload fixture -> wait dialog closes.
   Write-Host "[kit-studio] e2e: files.pick -> upload fixture" -ForegroundColor Cyan
   $clickedPick = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#pickFileButton');
-  if (!btn) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button')).find((el) => (el.textContent || '').trim() === '选择文件');
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
 "@
   if (-not $clickedPick) {
-    throw "pickFileButton not found in kit iframe"
+    throw "pick files button not found in kit iframe"
   }
   Invoke-AgentBrowser @("wait", "#actionDialog[open]") | Out-Null
   Invoke-AgentBrowser @("click", "#actionDialogConfirm") | Out-Null
@@ -742,32 +980,32 @@ try {
   $uploadUrl = "${baseUrl}api/e2e/echo"
   $uploadUrlJson = $uploadUrl | ConvertTo-Json -Compress
   $setUploadUrl = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const input = doc && doc.querySelector('#uploadUrlInput');
-  if (!input) return false;
-  input.value = $uploadUrlJson;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const input = doc && doc.querySelector('input.field__control[placeholder*=\"httpbin\"]');
+   if (!input) return false;
+   input.value = $uploadUrlJson;
+   input.dispatchEvent(new Event('input', { bubbles: true }));
+   return true;
+ })()
 "@
   if (-not $setUploadUrl) {
-    throw "uploadUrlInput not found in kit iframe"
+    throw "upload URL input not found in kit iframe"
   }
 
   $clickedUpload = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#uploadButton');
-  if (!btn) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button.primary')).find((el) => (el.textContent || '').trim() === '上传');
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
 "@
   if (-not $clickedUpload) {
-    throw "uploadButton not found in kit iframe"
+    throw "upload button not found in kit iframe"
   }
   $null = Wait-EchoLastBytes -BodyBytes $fixtureSize -TimeoutSec 30
 
@@ -792,40 +1030,40 @@ try {
   $delayUrl = "${baseUrl}api/e2e/delay?ms=20000"
   $delayUrlJson = $delayUrl | ConvertTo-Json -Compress
   $setDelayUrl = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const input = doc && doc.querySelector('#uploadUrlInput');
-  if (!input) return false;
-  input.value = $delayUrlJson;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const input = doc && doc.querySelector('input.field__control[placeholder*=\"httpbin\"]');
+   if (!input) return false;
+   input.value = $delayUrlJson;
+   input.dispatchEvent(new Event('input', { bubbles: true }));
+   return true;
+ })()
 "@
   if (-not $setDelayUrl) {
     throw "uploadUrlInput not found for delay endpoint"
   }
   $actualDelayUrl = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const input = doc && doc.querySelector('#uploadUrlInput');
-  return input ? (input.value || '') : '';
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const input = doc && doc.querySelector('input.field__control[placeholder*=\"httpbin\"]');
+   return input ? (input.value || '') : '';
+ })()
 "@
   if ($actualDelayUrl -ne $delayUrl) {
     throw "delay endpoint URL not applied (expected=$delayUrl actual=$actualDelayUrl)"
   }
 
   $clickedDelayUpload = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#uploadButton');
-  if (!btn) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button.primary')).find((el) => (el.textContent || '').trim() === '上传');
+   if (!btn) return false;
+   btn.click();
+   return true;
+ })()
 "@
   if (-not $clickedDelayUpload) {
     throw "uploadButton not found for delay endpoint"
@@ -912,14 +1150,14 @@ try {
   $clickedCancel = $false
   while ((Get-Date) -lt $deadline) {
     $clickedCancel = Invoke-AgentBrowserEvalResult -Script @"
-(() => {
-  const iframe = document.querySelector('iframe#kitFrame');
-  const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#cancelTaskButton');
-  if (!btn || btn.disabled) return false;
-  btn.click();
-  return true;
-})()
+ (() => {
+   const iframe = document.querySelector('iframe#kitFrame');
+   const doc = iframe && iframe.contentDocument;
+   const btn = doc && Array.from(doc.querySelectorAll('button')).find((el) => (el.textContent || '').trim().startsWith('取消任务'));
+   if (!btn || btn.disabled) return false;
+   btn.click();
+   return true;
+ })()
 "@
     if ($clickedCancel) { break }
     Start-Sleep -Milliseconds 200
@@ -1148,8 +1386,8 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const v = doc && doc.querySelector('#bindingClipboardText');
-  const t = v ? (v.textContent || '').trim() : '';
+  const card = doc && doc.querySelector('#bindingCard');
+  const t = card ? (card.textContent || '').trim() : '';
   return t.includes($($remoteText | ConvertTo-Json -Compress));
 })()
 "@
@@ -1222,16 +1460,16 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const v = doc && doc.querySelector('#bindingClipboardText');
-  const t = v ? (v.textContent || '').trim() : '';
-  return Boolean(t && t !== '-');
+  const card = doc && doc.querySelector('#bindingCard');
+  const t = card ? (card.textContent || '').trim() : '';
+  return t.includes('KitStudio 模拟触发');
 })()
 "@
     if ($bindingOk) { break }
     Start-Sleep -Milliseconds 200
   }
   if (-not $bindingOk) {
-    throw "bridge-debugger did not receive binding.invoke (bindingClipboardText stays '-')"
+    throw "bridge-debugger did not receive binding.invoke (simulate binding.invoke did not update UI)"
   }
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
@@ -1251,28 +1489,30 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  return Boolean(doc && doc.querySelector('#startObserveButton'));
+  if (!doc) return false;
+  const btn = Array.from(doc.querySelectorAll('button.primary')).find((el) => (el.textContent || '').trim() === '开始监听');
+  return Boolean(btn);
 })()
 "@
     if ($ready) { break }
     Start-Sleep -Milliseconds 200
   }
   if (-not $ready) {
-    throw "ime-hooks iframe did not become ready (#startObserveButton missing)"
+    throw "ime-hooks iframe did not become ready (start observe button missing)"
   }
 
   $clickedObserve = Invoke-AgentBrowserEvalResult -Script @"
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#startObserveButton');
+  const btn = doc && Array.from(doc.querySelectorAll('button.primary')).find((el) => (el.textContent || '').trim() === '开始监听');
   if (!btn) return false;
   btn.click();
   return true;
 })()
 "@
   if (-not $clickedObserve) {
-    throw "startObserveButton not found in ime-hooks iframe"
+    throw "start observe button not found in ime-hooks iframe"
   }
 
   $setTarget = Invoke-AgentBrowserEvalResult -Script @"
@@ -1295,8 +1535,11 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const meta = doc && doc.querySelector('#contextMeta');
-  const text = meta ? (meta.textContent || '') : '';
+  if (!doc) return false;
+  const headers = Array.from(doc.querySelectorAll('.card__header'));
+  const header = headers.find((el) => (el.querySelector('h2')?.textContent || '').includes('最近一次上下文快照'));
+  const badge = header ? header.querySelector('.badge') : null;
+  const text = badge ? (badge.textContent || '') : '';
   return text.includes('observe=bestEffort') || text.includes('input.observe.best_effort');
 })()
 "@
@@ -1304,7 +1547,7 @@ try {
     Start-Sleep -Milliseconds 200
   }
   if (-not $observeMetaOk) {
-    throw "ime-hooks did not receive observe meta in contextMeta"
+    throw "ime-hooks did not receive observe meta badge in time"
   }
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
@@ -1315,7 +1558,7 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const tab = doc && doc.querySelector('.tab[data-view-trigger=\"intercept\"]');
+  const tab = doc && Array.from(doc.querySelectorAll('button.tab')).find((el) => (el.textContent || '').trim().includes('拦截'));
   if (!tab) return false;
   tab.click();
   return true;
@@ -1329,14 +1572,14 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const btn = doc && doc.querySelector('#registerInterceptButton');
+  const btn = doc && Array.from(doc.querySelectorAll('button.primary')).find((el) => (el.textContent || '').trim() === '注册拦截');
   if (!btn) return false;
   btn.click();
   return true;
 })()
 "@
   if (-not $clickedRegister) {
-    throw "ime-hooks registerInterceptButton not found"
+    throw "ime-hooks register intercept button not found"
   }
 
   $deadline = (Get-Date).AddSeconds(15)
@@ -1346,9 +1589,13 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const badge = doc && doc.querySelector('#interceptBadge');
+  if (!doc) return false;
+  const headers = Array.from(doc.querySelectorAll('.card__header'));
+  const header = headers.find((el) => (el.querySelector('h2')?.textContent || '').includes('动作键拦截'));
+  const badge = header ? header.querySelector('.badge') : null;
   const cls = badge ? (badge.className || '') : '';
-  return cls.includes('badge--warning');
+  const text = badge ? (badge.textContent || '') : '';
+  return cls.includes('badge--warning') || text.includes('已注册');
 })()
 "@
     if ($registered) { break }
@@ -1371,9 +1618,13 @@ try {
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
-  const badge = doc && doc.querySelector('#lastDecisionBadge');
+  if (!doc) return false;
+  const headers = Array.from(doc.querySelectorAll('.card__header'));
+  const header = headers.find((el) => (el.querySelector('h2')?.textContent || '').includes('最近一次拦截事件'));
+  const badge = header ? header.querySelector('.badge') : null;
   const cls = badge ? (badge.className || '') : '';
-  return Boolean(cls) && !cls.includes('badge--muted');
+  const text = badge ? (badge.textContent || '') : '';
+  return Boolean(cls) && !cls.includes('badge--muted') && !text.includes('暂无');
 })()
 "@
     if ($decisionOk) { break }

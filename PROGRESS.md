@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-01T07:22:45+08:00  
+> 更新时间：2026-04-02T17:03:17+08:00  
 > 说明：按日期记录“已完成什么/证据是什么/下一步是什么”，用于长期追踪。
 
 ## 2026-03-30
@@ -231,3 +231,20 @@
   - 证据（E2E PASS 截图）：
     - DevTools：`e2e/screenshots/kitstudio-e2e-02a-devtools-inspector.png`、`e2e/screenshots/kitstudio-e2e-02b-devtools-storage.png`、`e2e/screenshots/kitstudio-e2e-02c-devtools-network.png`、`e2e/screenshots/kitstudio-e2e-02d-devtools-files.png`、`e2e/screenshots/kitstudio-e2e-02e-devtools-tasks.png`
     - Topbar/Workspace/Session：`e2e/screenshots/kitstudio-e2e-02f-session-export.png`、`e2e/screenshots/kitstudio-e2e-02g-session-import.png`、`e2e/screenshots/kitstudio-e2e-02h-workspace-export.png`、`e2e/screenshots/kitstudio-e2e-02i-topbar-actions.png`
+
+- Store Kit（下载中心 kit）开发闭环：Host Simulator 支持 `kits.manage` + `catalog.*` + `files.download/getUrl`，并纳入视觉 E2E。
+  - Host Simulator：新增对 `kits.sync.request` / `kits.install` / `kits.uninstall` / `kits.settings.update`、`catalog.sources.get/set` / `catalog.refresh`、`files.download` / `files.getUrl` 的模拟实现（状态持久化：localStorage `kitstudio.storeKit.simState`）：`web/app.js`
+  - E2E：新增打开 `kit-store` → Manage 渲染已安装列表 → Discover 安装 1 个包 → 进入详情页验证「卸载组件」存在并执行卸载；截图：`e2e/screenshots/kitstudio-e2e-01d-store-kit-manage.png`、`e2e/screenshots/kitstudio-e2e-01e-store-kit-detail.png`：`scripts/e2e.ps1`
+
+## 2026-04-02
+
+- 本地“视觉 E2E”（agent-browser）全绿（回归验收通过）：`powershell -ExecutionPolicy Bypass -File .\\scripts\\e2e.ps1`
+  - 证据截图（最新一轮生成）：
+    - Home/Runner：`e2e/screenshots/kitstudio-e2e-01-home.png`、`e2e/screenshots/kitstudio-e2e-00-runner-controls.png`
+    - Store/Packages：`e2e/screenshots/kitstudio-e2e-01d-store-kit-manage.png`、`e2e/screenshots/kitstudio-e2e-01e-store-kit-detail.png`、`e2e/screenshots/kitstudio-e2e-01b-packages.png`
+    - Kits：`e2e/screenshots/kitstudio-e2e-02-file-upload-lab.png`、`e2e/screenshots/kitstudio-e2e-03-bridge-debugger.png`、`e2e/screenshots/kitstudio-e2e-04-ime-hooks-observe.png`、`e2e/screenshots/kitstudio-e2e-05-ime-hooks-intercept.png`
+    - 汇总：`e2e/screenshots/kitstudio-e2e-99-annotated.png`
+  - 关键修正：
+    - E2E selectors 改为“基于真实 UI 文本/DOM 结构”，避免依赖 kit 内并不存在的 `#id`：`scripts/e2e.ps1`
+    - `ime-hooks` 的“最近一次拦截事件”badge 在 `variant=""`（放行态）时不再错误回退到 muted（避免 E2E 误判）：`../../../function-kits/ime-hooks/ui/app/main.js`
+    - 忽略 `e2e/e2e/` 这类嵌套输出目录（避免误报未跟踪文件）：`.gitignore`

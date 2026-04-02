@@ -110,6 +110,7 @@ const REMOTE_ATTACH_CHANNEL_STORAGE_KEY = "kitstudio.remoteAttach.channelId";
 const REMOTE_ATTACH_MODE_STORAGE_KEY = "kitstudio.remoteAttach.mode";
 const REMOTE_ATTACH_TOKEN_STORAGE_KEY = "kitstudio.remoteAttach.token";
 const REMOTE_ATTACH_ORIGIN_DEVTOOLS = "kitstudio:devtools";
+const STORE_KIT_SIM_STATE_STORAGE_KEY = "kitstudio.storeKit.simState";
 
 function nowIso() {
   return new Date().toISOString();
@@ -1913,6 +1914,7 @@ const state = {
   kitId: null,
   surface: null,
   sessionId: null,
+  availableKits: [],
   remoteAttach: {
     mode: "observe",
     status: "disconnected",
@@ -1934,6 +1936,19 @@ const state = {
     lastError: null,
     items: [],
     flashToken: null
+  },
+  storeKit: {
+    loaded: false,
+    kits: [],
+    catalog: {
+      sources: [],
+      packages: [],
+      lastError: null,
+      lastRefreshedAt: null
+    },
+    downloads: {
+      byFileId: {}
+    }
   },
   requestedPermissions: [],
   grantedPermissions: new Set(),
@@ -3847,6 +3862,691 @@ async function loadRuntimePermissionsFromManifest(kitId) {
   }
 }
 
+function normalizeStoreKitId(value) {
+  const id = safeText(value);
+  return id || null;
+}
+
+function isPlausibleKitId(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(value);
+}
+
+function normalizeCatalogSourceEntry(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const url = safeText(value.url);
+  if (!/^https?:\/\//i.test(url)) {
+    return null;
+  }
+  return {
+    url,
+    enabled: value.enabled !== false
+  };
+}
+
+function normalizeCatalogSources(value) {
+  const entries = Array.isArray(value) ? value : [];
+  const seen = new Set();
+  const out = [];
+  entries.forEach((entry) => {
+    const normalized = normalizeCatalogSourceEntry(entry);
+    if (!normalized) {
+      return;
+    }
+    if (seen.has(normalized.url)) {
+      return;
+    }
+    seen.add(normalized.url);
+    out.push(normalized);
+  });
+  return out;
+}
+
+function normalizeStoreKitSimSnapshot(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const version = Number.isFinite(value.version) ? value.version : null;
+  if (version !== 1) {
+    return null;
+  }
+  const kits = Array.isArray(value.kits) ? value.kits.filter((entry) => entry && typeof entry === "object") : [];
+  const catalogSources = normalizeCatalogSources(value.catalogSources);
+  return { version: 1, kits, catalogSources };
+}
+
+function loadStoreKitSimSnapshot() {
+  try {
+    const raw = localStorage.getItem(STORE_KIT_SIM_STATE_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    return normalizeStoreKitSimSnapshot(safeJsonParse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function persistStoreKitSimSnapshot() {
+  try {
+    const snapshot = {
+      version: 1,
+      kits: Array.isArray(state.storeKit.kits) ? state.storeKit.kits : [],
+      catalogSources: Array.isArray(state.storeKit.catalog.sources) ? state.storeKit.catalog.sources : []
+    };
+    localStorage.setItem(STORE_KIT_SIM_STATE_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // ignore
+  }
+}
+
+function pickDefaultInstalledKitIds(availableKits) {
+  const pool = Array.isArray(availableKits) ? availableKits.filter(Boolean) : [];
+  const candidates = ["kit-store", "file-upload-lab", "bridge-debugger", "ime-hooks"];
+  const out = [];
+  const seen = new Set();
+  candidates.forEach((id) => {
+    if (pool.includes(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  });
+  if (!out.length && pool.length) {
+    out.push(pool[0]);
+  }
+  return out;
+}
+
+function defaultStoreKitCatalogSources() {
+  return normalizeCatalogSources([{ url: `${window.location.origin}/api/kit-packages`, enabled: true }]);
+}
+
+function initStoreKitSimState(availableKits = []) {
+  if (state.storeKit.loaded) {
+    return;
+  }
+
+  const snapshot = loadStoreKitSimSnapshot();
+  if (snapshot) {
+    state.storeKit.kits = snapshot.kits;
+    state.storeKit.catalog.sources = snapshot.catalogSources;
+    state.storeKit.loaded = true;
+    return;
+  }
+
+  const installed = pickDefaultInstalledKitIds(availableKits);
+  state.storeKit.kits = installed.map((kitId) => ({
+    kitId,
+    source: "bundled",
+    enabled: true,
+    pinned: false,
+    userInstalled: false
+  }));
+  state.storeKit.catalog.sources = defaultStoreKitCatalogSources();
+  state.storeKit.loaded = true;
+  persistStoreKitSimSnapshot();
+}
+
+async function ensureStoreKitSimStateLoaded() {
+  if (state.storeKit.loaded) {
+    return;
+  }
+
+  const cached = Array.isArray(state.availableKits) ? state.availableKits : [];
+  if (cached.length) {
+    initStoreKitSimState(cached);
+    return;
+  }
+
+  try {
+    const resp = await fetch("/api/kits");
+    const data = await resp.json();
+    const kits = Array.isArray(data.kits) ? data.kits : [];
+    initStoreKitSimState(kits);
+  } catch {
+    initStoreKitSimState([]);
+  }
+}
+
+async function fetchKitManifest(kitId) {
+  const resolvedKitId = normalizeStoreKitId(kitId);
+  if (!resolvedKitId) {
+    return null;
+  }
+  try {
+    const resp = await fetch(`/function-kits/${encodeURIComponent(resolvedKitId)}/manifest.json`, { cache: "no-store" });
+    if (!resp.ok) {
+      return null;
+    }
+    const manifest = await resp.json();
+    return manifest && typeof manifest === "object" ? manifest : null;
+  } catch {
+    return null;
+  }
+}
+
+function summarizeBindings(bindings) {
+  const list = Array.isArray(bindings) ? bindings : [];
+  return list
+    .map((binding) => {
+      if (!binding || typeof binding !== "object") {
+        return null;
+      }
+      const id = safeText(binding.id);
+      if (!id) {
+        return null;
+      }
+      const categories = Array.isArray(binding.categories) ? binding.categories.map((c) => safeText(c)).filter(Boolean) : [];
+      const preferredPresentation = safeText(binding.preferredPresentation);
+      return {
+        id,
+        title: safeText(binding.title) || id,
+        categories,
+        ...(preferredPresentation ? { preferredPresentation } : {})
+      };
+    })
+    .filter(Boolean);
+}
+
+function categoriesFromBindings(bindingSummaries) {
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(bindingSummaries) ? bindingSummaries : []).forEach((binding) => {
+    (Array.isArray(binding?.categories) ? binding.categories : []).forEach((category) => {
+      const text = safeText(category);
+      if (!text || seen.has(text)) {
+        return;
+      }
+      seen.add(text);
+      out.push(text);
+    });
+  });
+  return out;
+}
+
+function buildKitRecordFromManifest(kitId, manifest, existing = {}) {
+  const bindings = summarizeBindings(manifest?.bindings);
+  const runtimePermissions = Array.isArray(manifest?.runtimePermissions)
+    ? manifest.runtimePermissions.map((entry) => safeText(entry)).filter(Boolean)
+    : [];
+
+  const record = {
+    kitId,
+    name: safeText(manifest?.name) || kitId,
+    displayName: safeText(manifest?.name) || kitId,
+    version: safeText(manifest?.version) || "",
+    description: safeText(manifest?.description) || "",
+    runtimePermissions,
+    bindings,
+    categories: categoriesFromBindings(bindings),
+    ...(existing && typeof existing === "object" ? existing : {})
+  };
+
+  record.enabled = typeof record.enabled === "boolean" ? record.enabled : true;
+  record.pinned = typeof record.pinned === "boolean" ? record.pinned : false;
+  record.userInstalled = record.userInstalled === true;
+  record.source = safeText(record.source) || (record.userInstalled ? "user" : "bundled");
+  return record;
+}
+
+async function enrichStoreKitRecord(record) {
+  if (!record || typeof record !== "object") {
+    return null;
+  }
+  const kitId = normalizeStoreKitId(record.kitId ?? record.id);
+  if (!kitId) {
+    return null;
+  }
+
+  const manifest =
+    safeText(record.name) && safeText(record.version) && Array.isArray(record.runtimePermissions) ? null : await fetchKitManifest(kitId);
+  if (!manifest) {
+    return { ...record, kitId };
+  }
+  return buildKitRecordFromManifest(kitId, manifest, record);
+}
+
+function upsertStoreKitRecord(record) {
+  const kitId = normalizeStoreKitId(record?.kitId);
+  if (!kitId) {
+    return;
+  }
+
+  const normalized = { ...(record && typeof record === "object" ? record : {}), kitId };
+  const list = Array.isArray(state.storeKit.kits) ? state.storeKit.kits.slice() : [];
+  const idx = list.findIndex((entry) => normalizeStoreKitId(entry?.kitId) === kitId);
+  if (idx >= 0) {
+    list[idx] = normalized;
+  } else {
+    list.unshift(normalized);
+  }
+  state.storeKit.kits = list;
+}
+
+function removeStoreKitRecord(kitId) {
+  const resolvedKitId = normalizeStoreKitId(kitId);
+  if (!resolvedKitId) {
+    return;
+  }
+  state.storeKit.kits = (Array.isArray(state.storeKit.kits) ? state.storeKit.kits : []).filter(
+    (entry) => normalizeStoreKitId(entry?.kitId) !== resolvedKitId
+  );
+}
+
+function resolveZipUrl(zipUrl, catalogUrl) {
+  const raw = safeText(zipUrl);
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const base = new URL(catalogUrl);
+    const shouldTreatAsDir = !base.pathname.endsWith("/") && !base.pathname.endsWith(".json");
+    const baseForResolve = shouldTreatAsDir ? `${catalogUrl}/` : catalogUrl;
+    return new URL(raw, baseForResolve).toString();
+  } catch {
+    return raw;
+  }
+}
+
+function normalizeCatalogPackages(packages, { catalogUrl }) {
+  const list = Array.isArray(packages) ? packages : [];
+  const out = [];
+  list.forEach((pkg) => {
+    if (!pkg || typeof pkg !== "object") {
+      return;
+    }
+    const kitId = normalizeStoreKitId(pkg.kitId ?? pkg.id);
+    if (!kitId) {
+      return;
+    }
+    const name = safeText(pkg.name ?? pkg.displayName) || kitId;
+    const version = safeText(pkg.version) || "";
+    const zipUrl = safeText(pkg.resolvedZipUrl ?? pkg.zipUrl);
+    const resolvedZipUrl = resolveZipUrl(zipUrl, catalogUrl);
+    out.push({
+      ...pkg,
+      kitId,
+      name,
+      version,
+      ...(zipUrl ? { zipUrl } : {}),
+      ...(resolvedZipUrl ? { resolvedZipUrl } : {}),
+      catalogUrl
+    });
+  });
+  return out;
+}
+
+async function fetchJsonViaServer(url) {
+  const resolvedUrl = safeText(url);
+  if (!resolvedUrl) {
+    throw new Error("empty url");
+  }
+  const resp = await fetch("/api/network/fetch", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: resolvedUrl, init: { method: "GET", headers: [["accept", "application/json"]] } })
+  });
+  const data = await resp.json();
+  if (!data || data.ok !== true) {
+    const message = data?.error?.message || "request failed";
+    throw new Error(message);
+  }
+  const body = data?.payload?.response?.body ?? "";
+  return JSON.parse(body);
+}
+
+function inferKitIdFromFileName(name) {
+  const raw = safeText(name);
+  if (!raw) {
+    return null;
+  }
+  const match = raw.match(/([a-z0-9][a-z0-9-]{0,63})\\.zip$/i);
+  if (!match) {
+    return null;
+  }
+  return normalizeStoreKitId(match[1]);
+}
+
+function inferKitIdFromUrl(urlText) {
+  const raw = safeText(urlText);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const last = parts[parts.length - 1] || "";
+    const decoded = decodeURIComponent(last);
+    const kitId = decoded.toLowerCase().endsWith(".zip") ? decoded.slice(0, -4) : decoded;
+    const normalized = normalizeStoreKitId(kitId);
+    return normalized && isPlausibleKitId(normalized) ? normalized : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveFilestoreEntry(fileId) {
+  const resolvedFileId = safeText(fileId);
+  if (!resolvedFileId) {
+    return null;
+  }
+  try {
+    const resp = await fetch("/api/files", { cache: "no-store" });
+    const data = await resp.json();
+    const files = Array.isArray(data.files) ? data.files : [];
+    return files.find((entry) => safeText(entry?.fileId) === resolvedFileId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleKitsSyncRequest(envelope, payload) {
+  await ensureStoreKitSimStateLoaded();
+  const records = Array.isArray(state.storeKit.kits) ? state.storeKit.kits : [];
+  const enriched = await Promise.all(records.map((record) => enrichStoreKitRecord(record)));
+  const next = [];
+  const seen = new Set();
+  enriched.forEach((record) => {
+    const kitId = normalizeStoreKitId(record?.kitId);
+    if (!kitId || seen.has(kitId)) {
+      return;
+    }
+    seen.add(kitId);
+    next.push(record);
+  });
+  state.storeKit.kits = next;
+  persistStoreKitSimSnapshot();
+  postToKit(buildHostEnvelope("kits.sync", { kits: next }, { replyTo: envelope.messageId }));
+}
+
+async function handleKitsInstallRequest(envelope, payload) {
+  await ensureStoreKitSimStateLoaded();
+  const replyTo = envelope.messageId;
+  const source = isPlainObject(payload?.source) ? payload.source : {};
+  const kind = safeText(source.kind) || "url";
+
+  let kitId = normalizeStoreKitId(payload?.kitId) || normalizeStoreKitId(source.kitId);
+  const url = safeText(source.url);
+
+  if (!kitId && kind === "file") {
+    const fileId = safeText(source.fileId);
+    const entry = fileId ? await resolveFilestoreEntry(fileId) : null;
+    kitId = inferKitIdFromFileName(entry?.name);
+  }
+
+  if (!kitId) {
+    kitId = inferKitIdFromUrl(url);
+  }
+
+  if (!kitId) {
+    bridgeError({
+      replyTo,
+      code: "kits_install_unknown_kit",
+      message: "kits.install could not determine kitId from the provided source.",
+      retryable: false,
+      details: { kind, source }
+    });
+    return;
+  }
+
+  const existing = (Array.isArray(state.storeKit.kits) ? state.storeKit.kits : []).find(
+    (entry) => normalizeStoreKitId(entry?.kitId) === kitId
+  );
+  const manifest = await fetchKitManifest(kitId);
+  const baseRecord = {
+    ...(existing && typeof existing === "object" ? existing : {}),
+    kitId,
+    enabled: true,
+    userInstalled: true,
+    source: "user"
+  };
+  const record = manifest ? buildKitRecordFromManifest(kitId, manifest, baseRecord) : baseRecord;
+  upsertStoreKitRecord(record);
+  persistStoreKitSimSnapshot();
+
+  postToKit(buildHostEnvelope("kits.install.result", { ok: true, kitId, replaced: Boolean(existing) }, { replyTo }));
+  postToKit(buildHostEnvelope("kits.sync", { kits: Array.isArray(state.storeKit.kits) ? state.storeKit.kits : [] }));
+}
+
+async function handleKitsUninstallRequest(envelope, payload) {
+  await ensureStoreKitSimStateLoaded();
+  const replyTo = envelope.messageId;
+  const kitId = normalizeStoreKitId(payload?.kitId);
+  if (!kitId) {
+    bridgeError({
+      replyTo,
+      code: "kits_uninstall_invalid_payload",
+      message: "kits.uninstall requires kitId.",
+      retryable: false,
+      details: {}
+    });
+    return;
+  }
+
+  const existing = (Array.isArray(state.storeKit.kits) ? state.storeKit.kits : []).find(
+    (entry) => normalizeStoreKitId(entry?.kitId) === kitId
+  );
+  if (existing && existing.userInstalled !== true) {
+    bridgeError({
+      replyTo,
+      code: "kits_uninstall_forbidden",
+      message: "Cannot uninstall a bundled kit in KitStudio simulator.",
+      retryable: false,
+      details: { kitId }
+    });
+    return;
+  }
+
+  removeStoreKitRecord(kitId);
+  persistStoreKitSimSnapshot();
+  postToKit(buildHostEnvelope("kits.uninstall.result", { ok: true, kitId }, { replyTo }));
+  postToKit(buildHostEnvelope("kits.sync", { kits: Array.isArray(state.storeKit.kits) ? state.storeKit.kits : [] }));
+}
+
+async function handleKitsSettingsUpdateRequest(envelope, payload) {
+  await ensureStoreKitSimStateLoaded();
+  const replyTo = envelope.messageId;
+  const kitId = normalizeStoreKitId(payload?.kitId);
+  const patch = isPlainObject(payload?.patch) ? payload.patch : null;
+  if (!kitId || !patch) {
+    bridgeError({
+      replyTo,
+      code: "kits_settings_update_invalid_payload",
+      message: "kits.settings.update requires kitId and patch.",
+      retryable: false,
+      details: { kitId: kitId || null }
+    });
+    return;
+  }
+
+  const existing = (Array.isArray(state.storeKit.kits) ? state.storeKit.kits : []).find(
+    (entry) => normalizeStoreKitId(entry?.kitId) === kitId
+  );
+  const next = { ...(existing && typeof existing === "object" ? existing : { kitId }), ...patch, kitId };
+  upsertStoreKitRecord(next);
+  persistStoreKitSimSnapshot();
+  postToKit(buildHostEnvelope("kits.settings.update.result", { ok: true, kitId }, { replyTo }));
+  postToKit(buildHostEnvelope("kits.sync", { kits: Array.isArray(state.storeKit.kits) ? state.storeKit.kits : [] }));
+}
+
+async function handleCatalogSourcesGetRequest(envelope) {
+  await ensureStoreKitSimStateLoaded();
+  const sources = Array.isArray(state.storeKit.catalog.sources) ? state.storeKit.catalog.sources : [];
+  postToKit(buildHostEnvelope("catalog.sources.sync", { sources }, { replyTo: envelope.messageId }));
+}
+
+async function handleCatalogSourcesSetRequest(envelope, payload) {
+  await ensureStoreKitSimStateLoaded();
+  const replyTo = envelope.messageId;
+  const sources = normalizeCatalogSources(payload?.sources);
+  state.storeKit.catalog.sources = sources;
+  persistStoreKitSimSnapshot();
+  postToKit(buildHostEnvelope("catalog.sources.sync", { sources }, { replyTo }));
+}
+
+async function handleCatalogRefreshRequest(envelope) {
+  await ensureStoreKitSimStateLoaded();
+  const replyTo = envelope.messageId;
+  const sources = Array.isArray(state.storeKit.catalog.sources) ? state.storeKit.catalog.sources : [];
+  const enabled = sources.filter((src) => src && src.enabled !== false && typeof src.url === "string");
+
+  const errors = [];
+  const packages = [];
+  for (const src of enabled) {
+    const url = safeText(src.url);
+    if (!url) {
+      continue;
+    }
+    try {
+      const catalogJson = await fetchJsonViaServer(url);
+      const catalogPackages = normalizeCatalogPackages(catalogJson?.packages, { catalogUrl: url });
+      packages.push(...catalogPackages);
+    } catch (error) {
+      errors.push({ url, message: String(error?.message || error || "catalog.refresh failed") });
+    }
+  }
+
+  const byKitId = {};
+  const ordered = [];
+  packages.forEach((pkg) => {
+    const kitId = normalizeStoreKitId(pkg?.kitId);
+    if (!kitId || byKitId[kitId]) {
+      return;
+    }
+    byKitId[kitId] = pkg;
+    ordered.push(pkg);
+  });
+
+  state.storeKit.catalog.packages = ordered;
+  state.storeKit.catalog.lastRefreshedAt = nowIso();
+  state.storeKit.catalog.lastError = errors.length ? prettyJson(errors) : null;
+
+  postToKit(
+    buildHostEnvelope(
+      "catalog.sync",
+      {
+        packages: ordered,
+        ...(errors.length ? { errors } : {})
+      },
+      { replyTo }
+    )
+  );
+}
+
+async function handleFilesDownloadRequest(envelope, payload) {
+  const replyTo = envelope.messageId;
+  const urlText = safeText(payload?.url);
+  if (!urlText) {
+    bridgeError({
+      replyTo,
+      code: "files_download_invalid_payload",
+      message: "files.download requires url.",
+      retryable: false,
+      details: {}
+    });
+    return;
+  }
+
+  let resolvedUrl = urlText;
+  try {
+    resolvedUrl = new URL(urlText, window.location.origin).toString();
+  } catch {
+    // ignore
+  }
+
+  let resp;
+  try {
+    resp = await fetch(resolvedUrl);
+  } catch (error) {
+    bridgeError({
+      replyTo,
+      code: "files_download_failed",
+      message: `files.download failed: ${String(error?.message || error)}`,
+      retryable: true,
+      details: { url: resolvedUrl }
+    });
+    return;
+  }
+
+  if (!resp.ok) {
+    bridgeError({
+      replyTo,
+      code: "files_download_failed",
+      message: `files.download failed: http ${resp.status}`,
+      retryable: true,
+      details: { url: resolvedUrl, status: resp.status }
+    });
+    return;
+  }
+
+  const blob = await resp.blob();
+  const mime = safeText(resp.headers.get("content-type")) || safeText(blob.type) || "application/octet-stream";
+  const fileNameFromPayload = safeText(payload?.name) || safeText(payload?.fileName);
+  let inferredName = "download";
+  try {
+    inferredName = safeText(new URL(resolvedUrl).pathname.split("/").filter(Boolean).pop()) || inferredName;
+  } catch {
+    // ignore
+  }
+  const name = fileNameFromPayload || inferredName;
+
+  let file;
+  try {
+    file = new File([blob], name, { type: mime });
+  } catch {
+    file = blob;
+  }
+
+  try {
+    const entry = await uploadFileToFilestore(file);
+    const fileId = safeText(entry?.fileId);
+    if (!fileId) {
+      throw new Error("upload did not return fileId");
+    }
+    state.storeKit.downloads.byFileId[fileId] = resolvedUrl;
+    postToKit(buildHostEnvelope("files.download.result", { ok: true, fileId, url: resolvedUrl }, { replyTo }));
+    refreshFilesFromServer().catch(() => {});
+  } catch (error) {
+    bridgeError({
+      replyTo,
+      code: "files_download_failed",
+      message: `files.download failed: ${String(error?.message || error)}`,
+      retryable: true,
+      details: { url: resolvedUrl }
+    });
+  }
+}
+
+function handleFilesGetUrlRequest(envelope, payload) {
+  const replyTo = envelope.messageId;
+  const fileId = safeText(payload?.fileId);
+  if (!fileId) {
+    bridgeError({
+      replyTo,
+      code: "files_get_url_invalid_payload",
+      message: "files.getUrl requires fileId.",
+      retryable: false,
+      details: {}
+    });
+    return;
+  }
+  const originalUrl = safeText(state.storeKit.downloads.byFileId?.[fileId]) || null;
+  postToKit(
+    buildHostEnvelope(
+      "files.getUrl.result",
+      {
+        ok: true,
+        fileId,
+        url: `${window.location.origin}/api/files/${encodeURIComponent(fileId)}`,
+        originalUrl
+      },
+      { replyTo }
+    )
+  );
+}
+
 async function handleNetworkFetchRequest(envelope, payload) {
   const replyTo = envelope.messageId;
   const url = safeText(payload?.url) || safeText(payload?.request?.url);
@@ -4595,12 +5295,147 @@ function handleUiEnvelope(envelope) {
       });
       return;
     }
+    case "files.download": {
+      if (!ensurePermission("files.download", envelope.messageId)) {
+        return;
+      }
+      handleFilesDownloadRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "files_download_unexpected_error",
+          message: `files.download failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "files.getUrl": {
+      if (!ensurePermission("files.download", envelope.messageId)) {
+        return;
+      }
+      handleFilesGetUrlRequest(envelope, payload);
+      return;
+    }
     case "tasks.sync.request": {
       handleTasksSyncRequest(envelope, payload);
       return;
     }
     case "task.cancel": {
       handleTaskCancelRequest(envelope, payload);
+      return;
+    }
+    case "kits.sync.request": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleKitsSyncRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "kits_sync_unexpected_error",
+          message: `kits.sync failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "kits.install": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleKitsInstallRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "kits_install_unexpected_error",
+          message: `kits.install failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "kits.uninstall": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleKitsUninstallRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "kits_uninstall_unexpected_error",
+          message: `kits.uninstall failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "kits.settings.update": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleKitsSettingsUpdateRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "kits_settings_update_unexpected_error",
+          message: `kits.settings.update failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "catalog.sources.get": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleCatalogSourcesGetRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "catalog_sources_get_unexpected_error",
+          message: `catalog.sources.get failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "catalog.sources.set": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleCatalogSourcesSetRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "catalog_sources_set_unexpected_error",
+          message: `catalog.sources.set failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
+      return;
+    }
+    case "catalog.refresh": {
+      if (!ensurePermission("kits.manage", envelope.messageId)) {
+        return;
+      }
+      handleCatalogRefreshRequest(envelope, payload).catch((error) => {
+        console.error(error);
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "catalog_refresh_unexpected_error",
+          message: `catalog.refresh failed: ${String(error?.message || error)}`,
+          retryable: true,
+          details: {}
+        });
+      });
       return;
     }
     case "ai.request": {
@@ -4981,6 +5816,8 @@ async function bootstrap() {
   const resp = await fetch("/api/kits");
   const data = await resp.json();
   const kits = Array.isArray(data.kits) ? data.kits : [];
+  state.availableKits = kits;
+  initStoreKitSimState(kits);
   elements.kitSelect.textContent = "";
   kits.forEach((kitId) => {
     const option = document.createElement("option");
