@@ -7,7 +7,7 @@
 ## 快速开始
 
 ```powershell
-cd TODO/ime-research/repos/kit-studio
+cd kit-studio
 powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 ```
 
@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 > 下载策略：Electron 会阻止所有下载；会话/Remote Attach 导出改为 Save Dialog 写文件（不会再走浏览器 download）。
 
 ```powershell
-cd TODO/ime-research/repos/kit-studio
+cd kit-studio
 npm install
 npm run electron
 ```
@@ -85,7 +85,7 @@ npm run electron
 ## 端到端测试（agent-browser / vercel-labs）
 
 ```powershell
-cd TODO/ime-research/repos/kit-studio
+cd kit-studio
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1
 ```
 
@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
 - agent-browser 版本默认固定为 `0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 因上游版本缺失报 `ETARGET`。
 - 若 `39001` 端口已有旧 KitStudio 常驻（但缺少新 endpoint），脚本会探测 `GET /api/attach/history` / `GET /api/kit-packages` / `GET /api/e2e/delay?ms=0` 并自动重启旧进程（仅匹配 `node ... src\\server.mjs`）。
-- 若 `kitstudio.config.json` 的 `host` 为 `0.0.0.0`（对外监听），E2E 会自动用 `127.0.0.1` 作为浏览器访问地址；需要指定其他地址时可设置 env `KITSTUDIO_CLIENT_HOST`（例如 `100.109.100.33`）。
+- 若 `kitstudio.config.json` 的 `host` 为 `0.0.0.0`（对外监听），E2E 会自动用 `127.0.0.1` 作为浏览器访问地址；需要指定其他地址时可设置 env `KITSTUDIO_CLIENT_HOST`（例如 `192.168.1.10`）。
 - `scripts/e2e.ps1` 含中文提示，需以 UTF-8 BOM 保存以兼容 Windows PowerShell（仓库内已处理）。
 - 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser@0.23.0 install`
 - 当前覆盖：
@@ -120,8 +120,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 
 `kitstudio.config.json` 默认挂载当前 workspace 的：
 
-- `TODO/function-kits`（浏览器式 kit UI）
-- `TODO/function-kit-runtime-sdk`（浏览器 bundle）
+- `../function-kits`（浏览器式 kit UI）
+- `../function-kit-runtime-sdk`（浏览器 bundle）
+
+如果你的目录结构不同，可以编辑 `kitstudio.config.json`，或用环境变量覆盖：
+
+- `KITSTUDIO_FUNCTION_KITS_ROOT`
+- `KITSTUDIO_RUNTIME_SDK_ROOT`
 
 ## Capability allowlist（可选，安全）
 
