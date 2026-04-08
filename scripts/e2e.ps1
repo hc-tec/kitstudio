@@ -258,7 +258,9 @@ try {
   $shotRemoteAttach = Join-Path $screenshotDir "kitstudio-e2e-03b-remote-attach.png"
   $shotRemoteAttachChannels = Join-Path $screenshotDir "kitstudio-e2e-03c-remote-attach-channels.png"
   $shotRemoteAttachPairCode = Join-Path $screenshotDir "kitstudio-e2e-03d-remote-attach-pair-code.png"
+  $shotHostInputObserve = Join-Path $screenshotDir "kitstudio-e2e-04a-host-input-observe.png"
   $shotHooksObserve = Join-Path $screenshotDir "kitstudio-e2e-04-ime-hooks-observe.png"
+  $shotHostInputIntercept = Join-Path $screenshotDir "kitstudio-e2e-05a-host-input-intercept.png"
   $shotHooksIntercept = Join-Path $screenshotDir "kitstudio-e2e-05-ime-hooks-intercept.png"
   $shotAnnotated = Join-Path $screenshotDir "kitstudio-e2e-99-annotated.png"
   $screenshotPath = Join-Path $screenshotDir "kitstudio-e2e.png"
@@ -367,6 +369,27 @@ try {
       Start-Sleep -Milliseconds 200
     }
     throw "KitStudio did not complete bridge.ready handshake in time (sessionId stays '-')"
+  }
+
+  function Get-HostInputLabProbe {
+    return Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const text = (selector) => {
+    const node = document.querySelector(selector);
+    return node ? (node.textContent || '').trim() : '';
+  };
+  const pills = Array.from(document.querySelectorAll('#hostCapabilitySummary .pill')).map((node) => (node.textContent || '').trim()).filter(Boolean);
+  return {
+    workspaceSummary: text('#workspaceSummary'),
+    targetInputState: text('#targetInputState'),
+    observeState: text('#observeStateSummary'),
+    interceptState: text('#interceptStateSummary'),
+    composerState: text('#composerStateSummary'),
+    hostInputHint: text('#hostInputHint'),
+    capabilityPills: pills
+  };
+})()
+"@
   }
 
   function Ensure-DetailsOpen {
@@ -1586,7 +1609,35 @@ try {
     throw "ime-hooks did not receive observe meta badge in time"
   }
 
+  $deadline = (Get-Date).AddSeconds(15)
+  $hostObserveOk = $false
+  $hostObserveDump = $null
+  while ((Get-Date) -lt $deadline) {
+    $hostObserveDump = Get-HostInputLabProbe
+    $pillText = [string]::Join(" | ", @($hostObserveDump.capabilityPills))
+    $targetInputState = [string]$hostObserveDump.targetInputState
+    $observeState = [string]$hostObserveDump.observeState
+    $interceptState = [string]$hostObserveDump.interceptState
+    $workspaceSummary = [string]$hostObserveDump.workspaceSummary
+    if (
+      $targetInputState.Contains("targetInput.input") -and
+      $targetInputState.Contains("14 chars") -and
+      $observeState.StartsWith("on") -and
+      ($interceptState -eq "ready" -or $interceptState -eq "registered") -and
+      $workspaceSummary.Contains("ime-hooks") -and
+      $pillText.Contains("Observe on")
+    ) {
+      $hostObserveOk = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $hostObserveOk) {
+    throw "Host Input Lab observe summary did not update in time: $($hostObserveDump | ConvertTo-Json -Compress -Depth 5)"
+  }
+
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotHostInputObserve) | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHooksObserve) | Out-Null
 
   Write-Host "[kit-studio] e2e: register intercept + simulate intent" -ForegroundColor Cyan
@@ -1676,7 +1727,34 @@ try {
     throw "simulate intent did not apply to targetInput (length did not increase)"
   }
 
+  $deadline = (Get-Date).AddSeconds(15)
+  $hostInterceptOk = $false
+  $hostInterceptDump = $null
+  while ((Get-Date) -lt $deadline) {
+    $hostInterceptDump = Get-HostInputLabProbe
+    $pillText = [string]::Join(" | ", @($hostInterceptDump.capabilityPills))
+    $targetInputState = [string]$hostInterceptDump.targetInputState
+    $observeState = [string]$hostInterceptDump.observeState
+    $interceptState = [string]$hostInterceptDump.interceptState
+    $hostInputHint = [string]$hostInterceptDump.hostInputHint
+    if (
+      $targetInputState.Contains("ime_action.commit_text") -and
+      $observeState.StartsWith("on") -and
+      $interceptState -eq "registered" -and
+      $pillText.Contains("Intercept ready") -and
+      $hostInputHint.Contains("Enter 会触发 IME intent")
+    ) {
+      $hostInterceptOk = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $hostInterceptOk) {
+    throw "Host Input Lab intercept summary did not update in time: $($hostInterceptDump | ConvertTo-Json -Compress -Depth 5)"
+  }
+
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotHostInputIntercept) | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHooksIntercept) | Out-Null
 
   # Topbar actions: export session/workspace, clear log, reload kit, import session.

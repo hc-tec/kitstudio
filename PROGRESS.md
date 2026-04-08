@@ -33,11 +33,17 @@
 - 修复：
   - `kitstudio.config.json` 默认挂载改为 `../../../function-kits` 与 `../../../function-kit-runtime-sdk`
   - `scripts/e2e.ps1` 新增折叠区/顶栏菜单辅助函数，让视觉 E2E 能适配新的 `details` 结构
+- 第二轮补强：
+  - `scripts/e2e.ps1` 新增 `Get-HostInputLabProbe`，直接读取 `Workspace` / `Host Input Lab` 摘要，而不是只盯 kit 内文案
+  - `ime-hooks observe` 场景现在会等待 `targetInput.input · 14 chars`、`Observe on` pill、`workspaceSummary` 出现 `ime-hooks`
+  - `ime-hooks intercept` 场景现在会等待 `ime_action.commit_text`、`Intercept ready` pill，以及 `Enter 会触发 IME intent` 提示
 - 验证：
   - `powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1`
   - 输出截图：`e2e/screenshots/kitstudio-e2e-99-annotated.png`
   - 关键场景截图：
+    - `e2e/screenshots/kitstudio-e2e-04a-host-input-observe.png`
     - `e2e/screenshots/kitstudio-e2e-04-ime-hooks-observe.png`
+    - `e2e/screenshots/kitstudio-e2e-05a-host-input-intercept.png`
     - `e2e/screenshots/kitstudio-e2e-05-ime-hooks-intercept.png`
     - `e2e/screenshots/kitstudio-e2e-02i-topbar-actions.png`
 
