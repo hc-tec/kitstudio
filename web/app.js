@@ -57,6 +57,18 @@ const elements = {
   syncContextButton: document.getElementById("syncContextButton"),
   resetContextButton: document.getElementById("resetContextButton"),
   targetInput: document.getElementById("targetInput"),
+  clearTargetInputButton: document.getElementById("clearTargetInputButton"),
+  workspaceSummary: document.getElementById("workspaceSummary"),
+  permissionSummary: document.getElementById("permissionSummary"),
+  networkSummary: document.getElementById("networkSummary"),
+  remoteSummary: document.getElementById("remoteSummary"),
+  hostCapabilitySummary: document.getElementById("hostCapabilitySummary"),
+  targetInputState: document.getElementById("targetInputState"),
+  observeStateSummary: document.getElementById("observeStateSummary"),
+  interceptStateSummary: document.getElementById("interceptStateSummary"),
+  composerStateSummary: document.getElementById("composerStateSummary"),
+  hostInputHint: document.getElementById("hostInputHint"),
+  composerPreview: document.getElementById("composerPreview"),
   simulateBindingInvokeButton: document.getElementById("simulateBindingInvokeButton"),
   simulateImeIntentButton: document.getElementById("simulateImeIntentButton"),
   tabs: [...document.querySelectorAll(".tab[data-panel]")],
@@ -896,19 +908,23 @@ function updateRemoteAttachUi() {
   const base = "GET /api/attach/stream · POST /api/attach/envelope";
   if (status === "connecting") {
     elements.remoteAttachStatus.textContent = `连接中（channel=${channelId} · mode=${mode}） · ${base}`;
+    renderWorkspaceSummary();
     return;
   }
   if (connected) {
     elements.remoteAttachStatus.textContent = `已连接（channel=${channelId} · mode=${mode}） · ${base}`;
+    renderWorkspaceSummary();
     return;
   }
   if (status === "error") {
     const errorText = safeText(state.remoteAttach.lastError) || "unknown";
     elements.remoteAttachStatus.textContent = `连接异常（channel=${channelId} · mode=${mode}） · ${errorText} · ${base}`;
+    renderWorkspaceSummary();
     return;
   }
 
   elements.remoteAttachStatus.textContent = `未连接（mode=${mode}） · ${base}`;
+  renderWorkspaceSummary();
 }
 
 function getRemoteAttachSseUrl(channelId) {
@@ -2007,6 +2023,15 @@ const state = {
     selectionStart: 0,
     selectionEnd: 0
   },
+  hostInput: {
+    focused: false,
+    valueLength: 0,
+    selectionStart: 0,
+    selectionEnd: 0,
+    lastEvent: "idle",
+    lastEventAtEpochMs: 0,
+    lastDetails: null
+  },
   fixture: {
     loaded: false,
     enabled: false,
@@ -2040,6 +2065,7 @@ function setStatus() {
   elements.sessionKitId.textContent = state.kitId || "-";
   elements.sessionSurface.textContent = state.surface || "-";
   elements.sessionId.textContent = state.sessionId || "-";
+  renderWorkspaceSummary();
 }
 
 function setActivePanel(panel) {
@@ -2971,6 +2997,170 @@ function postToKit(envelope, { log = true, mirror = true, logMeta = null } = {})
   }
 }
 
+function readTargetInputSnapshot() {
+  const text = typeof elements.targetInput?.value === "string" ? elements.targetInput.value : "";
+  const rawSelectionStart = Number.isFinite(elements.targetInput?.selectionStart) ? elements.targetInput.selectionStart : text.length;
+  const rawSelectionEnd = Number.isFinite(elements.targetInput?.selectionEnd) ? elements.targetInput.selectionEnd : rawSelectionStart;
+  const selectionStart = Math.max(0, Math.min(text.length, rawSelectionStart));
+  const selectionEnd = Math.max(0, Math.min(text.length, rawSelectionEnd));
+  return {
+    textLength: text.length,
+    selectionStart,
+    selectionEnd,
+    selectionSize: Math.max(0, selectionEnd - selectionStart),
+    focused: document.activeElement === elements.targetInput
+  };
+}
+
+function formatSelectionLabel(selectionStart, selectionEnd) {
+  if (!Number.isFinite(selectionStart) || !Number.isFinite(selectionEnd)) {
+    return "-";
+  }
+  return selectionStart === selectionEnd ? `${selectionStart}` : `${selectionStart}-${selectionEnd}`;
+}
+
+function appendStatusPill(container, label, tone = "muted") {
+  if (!container) {
+    return;
+  }
+  const pill = document.createElement("span");
+  pill.className = ["pill", `pill--${tone}`].join(" ");
+  pill.textContent = label;
+  container.appendChild(pill);
+}
+
+function renderWorkspaceSummary() {
+  const requestedPermissions = Array.isArray(state.requestedPermissions) ? state.requestedPermissions : [];
+  const networkCount = Array.isArray(state.network?.records) ? state.network.records.length : 0;
+  const remoteMode = normalizeRemoteAttachMode(state.remoteAttach?.mode) || "observe";
+  const remoteStatus = state.remoteAttach?.connected === true ? "connected" : safeText(state.remoteAttach?.status) || "disconnected";
+  const workspaceSummary = state.kitId
+    ? `${state.kitId} · ${state.surface || "loading"} · ${state.sessionId || "booting"}`
+    : "未打开 kit";
+
+  if (elements.workspaceSummary) {
+    elements.workspaceSummary.textContent = workspaceSummary;
+  }
+  if (elements.permissionSummary) {
+    elements.permissionSummary.textContent = `${state.grantedPermissions.size} / ${requestedPermissions.length} granted`;
+  }
+  if (elements.networkSummary) {
+    elements.networkSummary.textContent = `${state.grantedPermissions.has("network.fetch") ? "enabled" : "idle"} · ${networkCount} req`;
+  }
+  if (elements.remoteSummary) {
+    elements.remoteSummary.textContent = `${remoteMode} · ${remoteStatus}`;
+  }
+
+  if (!elements.hostCapabilitySummary) {
+    return;
+  }
+
+  elements.hostCapabilitySummary.textContent = "";
+  appendStatusPill(elements.hostCapabilitySummary, state.hostInput.lastEvent !== "idle" ? "Typing live" : "Typing idle", state.hostInput.lastEvent !== "idle" ? "ok" : "muted");
+  appendStatusPill(
+    elements.hostCapabilitySummary,
+    state.observe?.bestEffort?.enabled ? "Observe on" : "Observe off",
+    state.observe?.bestEffort?.enabled ? "ok" : requestedPermissions.includes("input.observe.best_effort") ? "warn" : "muted"
+  );
+  appendStatusPill(
+    elements.hostCapabilitySummary,
+    state.intercept?.registered ? "Intercept ready" : "Intercept idle",
+    state.intercept?.registered
+      ? "ok"
+      : state.grantedPermissions.has("send.intercept.ime_action") || requestedPermissions.includes("send.intercept.ime_action")
+        ? "warn"
+        : "muted"
+  );
+  appendStatusPill(
+    elements.hostCapabilitySummary,
+    state.grantedPermissions.has("network.fetch") ? "Network on" : "Network off",
+    state.grantedPermissions.has("network.fetch") ? "ok" : requestedPermissions.includes("network.fetch") ? "warn" : "muted"
+  );
+  appendStatusPill(elements.hostCapabilitySummary, state.composer.open ? "Composer open" : "Composer closed", state.composer.open ? "ok" : "muted");
+}
+
+function renderHostInputLab() {
+  const snapshot = readTargetInputSnapshot();
+  const composerTextLength = typeof state.composer?.text === "string" ? state.composer.text.length : 0;
+  const observe = state.observe?.bestEffort;
+  const interceptAllowed = state.grantedPermissions.has("send.intercept.ime_action");
+  const interceptRegistered = state.intercept?.registered === true;
+
+  if (elements.targetInputState) {
+    elements.targetInputState.textContent = `${safeText(state.hostInput.lastEvent) || "idle"} · ${snapshot.textLength} chars · sel ${formatSelectionLabel(snapshot.selectionStart, snapshot.selectionEnd)}${snapshot.focused ? " · focus" : ""}`;
+  }
+  if (elements.observeStateSummary) {
+    elements.observeStateSummary.textContent = observe?.enabled ? `on · ${observe.throttleMs}ms` : "off";
+  }
+  if (elements.interceptStateSummary) {
+    elements.interceptStateSummary.textContent = interceptRegistered ? "registered" : interceptAllowed ? "ready" : "off";
+  }
+  if (elements.composerStateSummary) {
+    elements.composerStateSummary.textContent = state.composer.open
+      ? `${state.composer.focused ? "open/focus" : "open"} · ${composerTextLength} chars`
+      : "closed";
+  }
+  if (elements.hostInputHint) {
+    const hintParts = [];
+    if (observe?.enabled) {
+      hintParts.push(`observe 已开启（${observe.throttleMs}ms / ${observe.maxChars} chars）。`);
+    } else {
+      hintParts.push("要让打字自动下发 context.sync，请在 kit 内开启 input.observe.best_effort。");
+    }
+    if (interceptRegistered && interceptAllowed) {
+      hintParts.push("Enter 会触发 IME intent；Shift+Enter 保留换行。");
+    } else if (interceptAllowed) {
+      hintParts.push("已授权 intercept，但 kit 还没注册 send.intercept.ime_action。");
+    } else {
+      hintParts.push("要测试 IME action，请授权并在 kit 内注册 send.intercept.ime_action。");
+    }
+    elements.hostInputHint.textContent = hintParts.join(" ");
+  }
+  if (elements.composerPreview) {
+    elements.composerPreview.textContent = prettyJson({
+      open: state.composer.open,
+      focused: state.composer.focused,
+      composerId: state.composer.composerId,
+      text: state.composer.text,
+      selectionStart: state.composer.selectionStart,
+      selectionEnd: state.composer.selectionEnd,
+      lastInputEvent: state.hostInput.lastEvent
+    });
+  }
+}
+
+function updateHostInputState(trigger, { emitToKit = false, details = null } = {}) {
+  const snapshot = readTargetInputSnapshot();
+  state.hostInput.focused = snapshot.focused;
+  state.hostInput.valueLength = snapshot.textLength;
+  state.hostInput.selectionStart = snapshot.selectionStart;
+  state.hostInput.selectionEnd = snapshot.selectionEnd;
+  state.hostInput.lastEvent = safeText(trigger) || "update";
+  state.hostInput.lastEventAtEpochMs = Date.now();
+  state.hostInput.lastDetails = isPlainObject(details) ? details : null;
+
+  renderHostInputLab();
+  renderWorkspaceSummary();
+
+  if (!emitToKit) {
+    return;
+  }
+
+  postToKit(
+    buildHostEnvelope("host.state.update", {
+      label: safeText(trigger) || "targetInput.update",
+      details: {
+        textLength: snapshot.textLength,
+        selectionStart: snapshot.selectionStart,
+        selectionEnd: snapshot.selectionEnd,
+        selectionSize: snapshot.selectionSize,
+        focused: snapshot.focused,
+        ...(isPlainObject(details) ? details : null)
+      }
+    })
+  );
+}
+
 function updatePermissionsUi() {
   elements.permissionsList.textContent = "";
   const perms = Array.isArray(state.requestedPermissions) ? state.requestedPermissions : [];
@@ -2980,6 +3170,8 @@ function updatePermissionsUi() {
     empty.className = "muted";
     empty.textContent = "等待 bridge.ready 提供 requestedPermissions";
     elements.permissionsList.appendChild(empty);
+    renderWorkspaceSummary();
+    renderHostInputLab();
     return;
   }
 
@@ -3002,6 +3194,9 @@ function updatePermissionsUi() {
     label.append(checkbox, text);
     elements.permissionsList.appendChild(label);
   });
+
+  renderWorkspaceSummary();
+  renderHostInputLab();
 }
 
 function syncPermissions() {
@@ -3040,10 +3235,9 @@ function buildObservedContext({ maxChars = 512 } = {}) {
     selectionStart: safeStart,
     selectionEnd: safeEnd,
     beforeCursor,
-    selectedText
-,
+    selectedText,
     afterCursor,
-    preeditText: ""
+    preeditText: state.composer?.open && typeof state.composer?.text === "string" ? state.composer.text : ""
   };
 }
 
@@ -3223,6 +3417,7 @@ function applyImeAction(action, { allow = true, reason = null } = {}) {
     } catch {
       // ignore
     }
+    updateHostInputState(`ime_action.${kind}`, { details: { mode: "replace-all", insertedChars: text.length } });
     scheduleBestEffortContextSync(`ime_action.${kind}`);
     return { applied: true, kind, mode, insertedChars: text.length };
   }
@@ -3237,6 +3432,7 @@ function applyImeAction(action, { allow = true, reason = null } = {}) {
     } catch {
       // ignore
     }
+    updateHostInputState(`ime_action.${kind}`, { details: { mode: "insert", insertedChars: text.length } });
     scheduleBestEffortContextSync(`ime_action.${kind}`);
     return { applied: true, kind, mode, insertedChars: text.length };
   }
@@ -3248,6 +3444,7 @@ function applyImeAction(action, { allow = true, reason = null } = {}) {
   } catch {
     // ignore
   }
+  updateHostInputState(`ime_action.${kind}`, { details: { mode: "append", insertedChars: text.length } });
   scheduleBestEffortContextSync(`ime_action.${kind}`);
   return { applied: true, kind, mode: "append", insertedChars: text.length };
 }
@@ -3671,6 +3868,8 @@ function renderNetworkPanel() {
   if (!selectedId) {
     elements.networkDetails.textContent = "{}";
   }
+
+  renderWorkspaceSummary();
 }
 
 async function refreshFilesFromServer() {
@@ -5042,6 +5241,7 @@ function handleUiEnvelope(envelope) {
       } else {
         elements.targetInput.value = (elements.targetInput.value || "") + text;
       }
+      updateHostInputState(type, { details: { textLength: text.length } });
       scheduleBestEffortContextSync(type);
       postToKit(
         buildHostEnvelope("host.state.update", {
@@ -5085,6 +5285,8 @@ function handleUiEnvelope(envelope) {
         }
       }
       postToKit(buildHostEnvelope("input.observe.best_effort.ack", { enabled }, { replyTo: envelope.messageId }));
+      renderHostInputLab();
+      renderWorkspaceSummary();
       return;
     }
     case "send.intercept.ime_action.register":
@@ -5097,6 +5299,8 @@ function handleUiEnvelope(envelope) {
         state.intercept.registered = registered;
       }
       postToKit(buildHostEnvelope("send.intercept.ime_action.ack", { ok: true }, { replyTo: envelope.messageId }));
+      renderHostInputLab();
+      renderWorkspaceSummary();
       return;
     }
     case "send.intercept.ime_action.result": {
@@ -5165,6 +5369,9 @@ function handleUiEnvelope(envelope) {
       if (Number.isFinite(payload.selectionEnd)) {
         composer.selectionEnd = payload.selectionEnd;
       }
+      renderHostInputLab();
+      renderWorkspaceSummary();
+      scheduleBestEffortContextSync(type);
 
       postToKit(
         buildHostEnvelope(
@@ -5540,6 +5747,15 @@ function openKit(kitId) {
     selectionStart: 0,
     selectionEnd: 0
   });
+  Object.assign(state.hostInput, {
+    focused: false,
+    valueLength: typeof elements.targetInput?.value === "string" ? elements.targetInput.value.length : 0,
+    selectionStart: 0,
+    selectionEnd: 0,
+    lastEvent: "session.reset",
+    lastEventAtEpochMs: Date.now(),
+    lastDetails: null
+  });
 
   if (state.intercept) {
     state.intercept.registered = false;
@@ -5592,6 +5808,8 @@ function openKit(kitId) {
 
   setStatus();
   updatePermissionsUi();
+  renderHostInputLab();
+  renderWorkspaceSummary();
   renderStorageScopeOptions();
   renderStoragePanel({ preserveSelection: false });
   if (resetLog) {
@@ -5620,6 +5838,8 @@ async function bootstrap() {
   setStatus();
   setActivePanel(state.activePanel);
   elements.contextEditor.value = prettyJson(state.context);
+  renderHostInputLab();
+  renderWorkspaceSummary();
   elements.fixtureModeCheckbox.disabled = true;
   elements.fixtureModeCheckbox.checked = false;
   elements.fixtureModeCheckbox.addEventListener("change", () => {
@@ -5710,10 +5930,61 @@ async function bootstrap() {
     syncContext(null);
   });
 
-  elements.targetInput.addEventListener("input", () => scheduleBestEffortContextSync("targetInput.input"));
-  elements.targetInput.addEventListener("keyup", () => scheduleBestEffortContextSync("targetInput.keyup"));
-  elements.targetInput.addEventListener("mouseup", () => scheduleBestEffortContextSync("targetInput.mouseup"));
-  elements.targetInput.addEventListener("select", () => scheduleBestEffortContextSync("targetInput.select"));
+  elements.clearTargetInputButton?.addEventListener("click", () => {
+    elements.targetInput.value = "";
+    try {
+      elements.targetInput.selectionStart = 0;
+      elements.targetInput.selectionEnd = 0;
+    } catch {
+      // ignore
+    }
+    updateHostInputState("targetInput.clear", { emitToKit: true, details: { reason: "manual" } });
+    scheduleBestEffortContextSync("targetInput.clear");
+  });
+  elements.targetInput.addEventListener("focus", () => {
+    updateHostInputState("targetInput.focus", { emitToKit: true });
+  });
+  elements.targetInput.addEventListener("blur", () => {
+    updateHostInputState("targetInput.blur", { emitToKit: true });
+  });
+  elements.targetInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") {
+      return;
+    }
+    const shouldTriggerImeIntent =
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      state.grantedPermissions.has("send.intercept.ime_action") &&
+      state.intercept?.registered === true;
+    if (shouldTriggerImeIntent) {
+      event.preventDefault();
+      updateHostInputState("targetInput.enter", { emitToKit: true, details: { autoImeIntent: true } });
+      simulateImeActionIntent();
+      return;
+    }
+    updateHostInputState("targetInput.enter", { emitToKit: true, details: { autoImeIntent: false } });
+  });
+  elements.targetInput.addEventListener("input", (event) => {
+    updateHostInputState("targetInput.input", {
+      emitToKit: true,
+      details: {
+        inputType: safeText(event?.inputType) || null,
+        dataLength: typeof event?.data === "string" ? event.data.length : 0,
+        isComposing: event?.isComposing === true
+      }
+    });
+    scheduleBestEffortContextSync("targetInput.input");
+  });
+  elements.targetInput.addEventListener("mouseup", () => {
+    updateHostInputState("targetInput.mouseup");
+    scheduleBestEffortContextSync("targetInput.mouseup");
+  });
+  elements.targetInput.addEventListener("select", () => {
+    updateHostInputState("targetInput.select", { emitToKit: true });
+    scheduleBestEffortContextSync("targetInput.select");
+  });
 
   elements.simulateBindingInvokeButton?.addEventListener("click", simulateBindingInvoke);
   elements.simulateImeIntentButton?.addEventListener("click", simulateImeActionIntent);

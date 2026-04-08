@@ -47,41 +47,46 @@
         >
           重载
         </button>
-        <button
-          id="clearLogButton"
-          type="button"
-          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-        >
-          清空日志
-        </button>
-        <button
-          id="exportSessionButton"
-          type="button"
-          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-        >
-          导出会话
-        </button>
-        <button
-          id="importSessionButton"
-          type="button"
-          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-        >
-          导入会话
-        </button>
-        <button
-          id="exportWorkspaceButton"
-          type="button"
-          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-        >
-          导出工作区
-        </button>
-        <button
-          id="importWorkspaceButton"
-          type="button"
-          class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-        >
-          导入工作区
-        </button>
+        <details class="toolbar-menu">
+          <summary class="toolbar-menu__summary" role="button" aria-label="打开工作区工具">工作区工具</summary>
+          <div class="toolbar-menu__content">
+            <button
+              id="clearLogButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              清空日志
+            </button>
+            <button
+              id="exportSessionButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              导出会话
+            </button>
+            <button
+              id="importSessionButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              导入会话
+            </button>
+            <button
+              id="exportWorkspaceButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              导出工作区
+            </button>
+            <button
+              id="importWorkspaceButton"
+              type="button"
+              class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+            >
+              导入工作区
+            </button>
+          </div>
+        </details>
         <label class="inline">
           <span class="muted">主题</span>
           <select
@@ -101,8 +106,32 @@
 
     <main class="layout">
       <section class="pane pane--left">
-        <article class="card">
-          <h2>Session</h2>
+        <article class="card card--overview">
+          <div class="card-header card-header--stack">
+            <div class="card-title">
+              <h2>Workspace</h2>
+              <div class="muted">先确认当前 kit、权限和 Host 链路，再去右侧看细节面板。</div>
+            </div>
+            <div id="hostCapabilitySummary" class="pill-row" aria-live="polite"></div>
+          </div>
+          <div class="overview-grid">
+            <div class="overview-item">
+              <div class="overview-label">Session</div>
+              <div id="workspaceSummary" class="overview-value mono">未打开 kit</div>
+            </div>
+            <div class="overview-item">
+              <div class="overview-label">Permissions</div>
+              <div id="permissionSummary" class="overview-value mono">0 / 0</div>
+            </div>
+            <div class="overview-item">
+              <div class="overview-label">Network</div>
+              <div id="networkSummary" class="overview-value mono">0 requests</div>
+            </div>
+            <div class="overview-item">
+              <div class="overview-label">Remote</div>
+              <div id="remoteSummary" class="overview-value mono">disconnected</div>
+            </div>
+          </div>
           <div class="kv">
             <div class="k">channel</div>
             <div class="v" id="sessionChannel">-</div>
@@ -127,9 +156,15 @@
         </article>
 
         <article class="card">
-          <h2>Remote Attach</h2>
-
-          <label class="block">
+          <details id="remoteAttachSection" class="section-block">
+            <summary class="section-block__summary">
+              <div>
+                <div class="section-block__title">Remote Attach</div>
+                <div class="muted">只在需要远端抓包、桥接或 Remote Host 时展开。</div>
+              </div>
+            </summary>
+            <div class="section-block__body">
+              <label class="block">
             <div class="muted">channel</div>
             <input
               id="remoteChannelInput"
@@ -176,13 +211,14 @@
           <div id="remoteAttachStatus" class="hint mono">未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
           <div id="remoteAttachModeHint" class="hint">提示：抓包只进入 Inspector；桥接会把 remote 的 host→ui 注入到当前 kit。</div>
 
-          <details id="remoteAttachAdvanced" class="mt-2">
-            <summary
-              class="cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-md px-1 py-1"
-            >
-              高级 / Channels
-            </summary>
-            <div class="mt-2 grid gap-2">
+              <details id="remoteAttachAdvanced" class="section-block section-block--nested">
+                <summary class="section-block__summary section-block__summary--nested">
+                  <div>
+                    <div class="section-block__title">高级 / Channels</div>
+                    <div class="muted">配对码、SSE URL、POST 示例和活跃 channel 列表。</div>
+                  </div>
+                </summary>
+                <div class="section-block__body">
               <label class="block">
                 <div class="muted">token（可选）</div>
                 <input
@@ -275,138 +311,195 @@
                   aria-label="Remote attach channels filter"
                 />
               </label>
-              <div
-                id="remoteChannelsList"
-                class="rounded-md border border-input bg-background/40 p-2 text-xs font-mono max-h-[140px] overflow-auto"
-              ></div>
+                  <div
+                    id="remoteChannelsList"
+                    class="rounded-md border border-input bg-background/40 p-2 text-xs font-mono max-h-[140px] overflow-auto"
+                  ></div>
+                </div>
+              </details>
             </div>
           </details>
         </article>
 
         <article class="card">
-          <h2>Packages</h2>
+          <details id="packagesSection" class="section-block">
+            <summary class="section-block__summary">
+              <div>
+                <div class="section-block__title">Packages / Catalog</div>
+                <div class="muted">Android 下载中心、Catalog URL 和 ZIP 安装入口。</div>
+              </div>
+            </summary>
+            <div class="section-block__body">
+              <div class="row row--tight flex-wrap">
+                <button
+                  id="packagesRefreshButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  刷新
+                </button>
+                <button
+                  id="packagesCopyCatalogUrlButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                >
+                  复制 Catalog URL
+                </button>
+              </div>
 
-          <div class="row row--tight flex-wrap">
-            <button
-              id="packagesRefreshButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-            >
-              刷新
-            </button>
-            <button
-              id="packagesCopyCatalogUrlButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
-            >
-              复制 Catalog URL
-            </button>
-          </div>
+              <div class="hint mono break-all">GET /api/kit-packages · GET /api/kit-packages/&lt;kitId&gt;.zip</div>
+              <div id="packagesCatalogUrl" class="hint mono break-all">-</div>
 
-          <div class="hint mono break-all">GET /api/kit-packages · GET /api/kit-packages/&lt;kitId&gt;.zip</div>
-          <div id="packagesCatalogUrl" class="hint mono break-all">-</div>
+              <label class="block mt-2">
+                <div class="muted">filter</div>
+                <input
+                  id="packagesFilterInput"
+                  class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  type="search"
+                  placeholder="kitId / name"
+                  aria-label="Packages filter"
+                />
+              </label>
 
-          <label class="block mt-2">
-            <div class="muted">filter</div>
-            <input
-              id="packagesFilterInput"
-              class="mt-1 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              type="search"
-              placeholder="kitId / name"
-              aria-label="Packages filter"
-            />
-          </label>
-
-          <div id="packagesStatus" class="hint">-</div>
-          <div
-            id="packagesList"
-            class="rounded-md border border-input bg-background/40 p-2 text-xs max-h-[220px] overflow-auto"
-          ></div>
-          <div class="hint">用于 Android Download Center：粘贴 Catalog URL，或复制单个 kit 的 ZIP URL。</div>
+              <div id="packagesStatus" class="hint">-</div>
+              <div
+                id="packagesList"
+                class="rounded-md border border-input bg-background/40 p-2 text-xs max-h-[220px] overflow-auto"
+              ></div>
+              <div class="hint">用于 Android Download Center：粘贴 Catalog URL，或复制单个 kit 的 ZIP URL。</div>
+            </div>
+          </details>
         </article>
 
         <article class="card">
-          <h2>Permissions</h2>
-          <div class="row">
-            <button
-              id="grantAllButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-            >
-              全选
-            </button>
-            <button
-              id="revokeAllButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-            >
-              全不选
-            </button>
-            <button
-              id="syncPermissionsButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
-            >
-              同步
-            </button>
-          </div>
-          <div id="permissionsList" class="checklist"></div>
+          <details id="permissionsSection" class="section-block" open>
+            <summary class="section-block__summary">
+              <div>
+                <div class="section-block__title">Permissions</div>
+                <div class="muted">只打开当前 kit 真正请求到的权限，减少误判。</div>
+              </div>
+            </summary>
+            <div class="section-block__body">
+              <div class="row">
+                <button
+                  id="grantAllButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  全选
+                </button>
+                <button
+                  id="revokeAllButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  全不选
+                </button>
+                <button
+                  id="syncPermissionsButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                >
+                  同步
+                </button>
+              </div>
+              <div id="permissionsList" class="checklist"></div>
+            </div>
+          </details>
         </article>
 
         <article class="card">
-          <h2>Context</h2>
-          <div class="row">
-            <button
-              id="syncContextButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
-            >
-              context.sync
-            </button>
-            <button
-              id="resetContextButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-            >
-              重置
-            </button>
-          </div>
-          <textarea
-            id="contextEditor"
-            class="flex min-h-[180px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
-            spellcheck="false"
-          ></textarea>
-          <div class="hint">提示：这里编辑的是宿主侧 context 快照（JSON）。</div>
+          <details id="contextSection" class="section-block">
+            <summary class="section-block__summary">
+              <div>
+                <div class="section-block__title">Context</div>
+                <div class="muted">宿主侧 context 快照。高频调试时不必一直占住首屏。</div>
+              </div>
+            </summary>
+            <div class="section-block__body">
+              <div class="row">
+                <button
+                  id="syncContextButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                >
+                  context.sync
+                </button>
+                <button
+                  id="resetContextButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  重置
+                </button>
+              </div>
+              <textarea
+                id="contextEditor"
+                class="flex min-h-[180px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+                spellcheck="false"
+              ></textarea>
+              <div class="hint">提示：这里编辑的是宿主侧 context 快照（JSON）。</div>
+            </div>
+          </details>
         </article>
 
         <article class="card">
-          <h2>Target Input</h2>
+          <div class="card-header card-header--stack">
+            <div class="card-title">
+              <h2>Host Input Lab</h2>
+              <div class="muted">集中验证打字、observe、IME action intercept 和 composer 链路。</div>
+            </div>
+            <div class="row row--tight">
+              <button
+                id="clearTargetInputButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                清空输入
+              </button>
+              <button
+                id="simulateBindingInvokeButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                模拟 binding.invoke
+              </button>
+              <button
+                id="simulateImeIntentButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                IME intent / Enter
+              </button>
+            </div>
+          </div>
           <textarea
             id="targetInput"
             class="flex min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
-            placeholder="这里模拟目标输入框（candidate.insert/replace 会写到这里）"
+            placeholder="这里模拟目标输入框。直接打字会生成 host.state.update；若 kit 已注册 intercept，Enter 会触发 IME intent，Shift+Enter 保留换行。"
           ></textarea>
-        </article>
-
-        <article class="card">
-          <h2>Host Events</h2>
-          <div class="row row--tight">
-            <button
-              id="simulateBindingInvokeButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-            >
-              模拟 binding.invoke
-            </button>
-            <button
-              id="simulateImeIntentButton"
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-            >
-              模拟 IME intent
-            </button>
+          <div class="overview-grid overview-grid--compact">
+            <div class="overview-item">
+              <div class="overview-label">Input</div>
+              <div id="targetInputState" class="overview-value mono">idle</div>
+            </div>
+            <div class="overview-item">
+              <div class="overview-label">Observe</div>
+              <div id="observeStateSummary" class="overview-value mono">off</div>
+            </div>
+            <div class="overview-item">
+              <div class="overview-label">Intercept</div>
+              <div id="interceptStateSummary" class="overview-value mono">off</div>
+            </div>
+            <div class="overview-item">
+              <div class="overview-label">Composer</div>
+              <div id="composerStateSummary" class="overview-value mono">closed</div>
+            </div>
           </div>
-          <div class="hint">提示：用于模拟“宿主主动推送”的事件（供 bridge-debugger / ime-hooks 调试）。</div>
+          <div id="hostInputHint" class="hint">
+            提示：开启 observe 后，打字会自动推送 context.sync；若 kit 已注册 intercept，按 Enter 会直接发 IME intent，Shift+Enter 保留换行。
+          </div>
+          <pre id="composerPreview" class="surface-preview">{}</pre>
         </article>
       </section>
 

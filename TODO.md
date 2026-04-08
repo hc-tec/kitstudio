@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-02T17:03:17+08:00
+> 更新时间：2026-04-08T16:20:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -52,6 +52,12 @@
   - [x] `input.observe.best_effort.*`：启用后对 Target Input 变更做节流 `context.sync` 推送（best-effort）
   - [x] `composer.*` → `composer.state.sync`（保持 editable/composer 链路可用）
   - [x] 宿主主动事件：提供按钮模拟 `binding.invoke` 与 `send.intercept.ime_action.intent`（用于 bridge-debugger/拦截器调试）
+- [x] Host Input / DevTools UX 收敛：
+  - [x] 顶栏把低频“导入/导出/清空日志”收进工作区工具菜单，减少首屏噪音
+  - [x] 左侧重组为 `Workspace` + `Host Input Lab` + 折叠的高级区（Permissions / Context / Packages / Remote Attach）
+  - [x] `targetInput` 变成可观测宿主输入：focus/blur/input/select/Enter 都会更新状态，并把关键事件作为 `host.state.update` 打到 Inspector
+  - [x] `composer` 状态、observe/intercept 开关、网络能力在首屏做摘要，不再要求开发者翻日志猜当前宿主状态
+  - 涉及文件：`web/index.html`、`web/app.js`、`web/styles.src.css`、`web/styles.css`、`PROGRESS.md`
 - [x] Host Simulator：支持“下载中心/商店 UI 做成 Store Kit”的特权管理接口（用于开发/回放）
   - 需求文档：`../../../function-kits/store/DOWNLOAD_CENTER_AS_KIT.md`
   - [x] `kits.sync.request` / `kits.sync`（已安装/内置 kits 列表 + enabled/pinned/permissions 摘要）
