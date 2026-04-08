@@ -26,3 +26,23 @@
 - `web/app.js`
 - `web/styles.src.css`
 - `web/styles.css`
+
+### 视觉 E2E 回归
+
+- 问题：`agent-browser` 脚本在 `Packages` 卡住，但根因不是页面等待条件，而是默认挂载路径指到了不存在的 `../function-kits` / `../function-kit-runtime-sdk`，导致 Runner 报 `ENOENT`、Packages 为空。
+- 修复：
+  - `kitstudio.config.json` 默认挂载改为 `../../../function-kits` 与 `../../../function-kit-runtime-sdk`
+  - `scripts/e2e.ps1` 新增折叠区/顶栏菜单辅助函数，让视觉 E2E 能适配新的 `details` 结构
+- 验证：
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1`
+  - 输出截图：`e2e/screenshots/kitstudio-e2e-99-annotated.png`
+  - 关键场景截图：
+    - `e2e/screenshots/kitstudio-e2e-04-ime-hooks-observe.png`
+    - `e2e/screenshots/kitstudio-e2e-05-ime-hooks-intercept.png`
+    - `e2e/screenshots/kitstudio-e2e-02i-topbar-actions.png`
+
+### 追加入口文件
+
+- `kitstudio.config.json`
+- `scripts/e2e.ps1`
+- `README.md`

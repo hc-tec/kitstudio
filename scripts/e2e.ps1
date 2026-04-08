@@ -369,6 +369,38 @@ try {
     throw "KitStudio did not complete bridge.ready handshake in time (sessionId stays '-')"
   }
 
+  function Ensure-DetailsOpen {
+    param(
+      [Parameter(Mandatory = $true)][string]$Selector
+    )
+    $opened = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const node = document.querySelector($($Selector | ConvertTo-Json -Compress));
+  if (!node) return false;
+  if (node.tagName !== 'DETAILS') return false;
+  node.open = true;
+  return node.open === true;
+})()
+"@
+    if (-not $opened) {
+      throw "failed to open details: $Selector"
+    }
+  }
+
+  function Ensure-ToolbarMenuOpen {
+    $opened = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const node = document.querySelector('.toolbar-menu');
+  if (!node) return false;
+  node.open = true;
+  return node.open === true;
+})()
+"@
+    if (-not $opened) {
+      throw "failed to open toolbar menu"
+    }
+  }
+
   function Wait-RemoteAttachConnected {
     param(
       [int]$TimeoutSec = 20
@@ -535,6 +567,7 @@ try {
   Invoke-AgentBrowser @("screenshot", $shotWorkspaceImport) | Out-Null
 
   Write-Host "[kit-studio] e2e: packages ready" -ForegroundColor Cyan
+  Ensure-DetailsOpen -Selector "#packagesSection"
   Invoke-AgentBrowser @("scrollintoview", "#packagesList") | Out-Null
   Invoke-AgentBrowser @("click", "#packagesRefreshButton") | Out-Null
   Start-Sleep -Milliseconds 200
@@ -822,6 +855,7 @@ try {
   Invoke-AgentBrowser @("click", "#grantAllButton") | Out-Null
   Invoke-AgentBrowser @("click", "#syncPermissionsButton") | Out-Null
 
+  Ensure-DetailsOpen -Selector "#contextSection"
   $contextJson = @{
     sourceMessage = "e2e: hello world"
     selectedText = "e2e_selected"
@@ -1327,6 +1361,7 @@ try {
     throw "sessionChannel missing for remote attach"
   }
 
+  Ensure-DetailsOpen -Selector "#remoteAttachSection"
   Invoke-AgentBrowser @("scrollintoview", "#remoteChannelInput") | Out-Null
 
   $channelJson = $channel | ConvertTo-Json -Compress
@@ -1402,6 +1437,7 @@ try {
   Invoke-AgentBrowser @("screenshot", $shotRemoteAttach) | Out-Null
 
   # Remote Attach Channels list (visual): open advanced, filter, and screenshot.
+  Ensure-DetailsOpen -Selector "#remoteAttachSection"
   Invoke-AgentBrowser @("scrollintoview", "#remoteAttachAdvanced") | Out-Null
   Invoke-AgentBrowser @("click", "#remoteAttachAdvanced summary") | Out-Null
 
@@ -1677,6 +1713,7 @@ try {
 })()
 "@
 
+  Ensure-ToolbarMenuOpen
   Invoke-AgentBrowser @("click", "#exportSessionButton") | Out-Null
   Start-Sleep -Milliseconds 300
   Invoke-AgentBrowser @("screenshot", $shotSessionExport) | Out-Null
@@ -1707,6 +1744,7 @@ try {
   }
 
   # Clear inspector log and ensure it's empty.
+  Ensure-ToolbarMenuOpen
   Invoke-AgentBrowser @("click", "#clearLogButton") | Out-Null
   Start-Sleep -Milliseconds 200
   $logCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#logList .log-item")).count
@@ -1727,6 +1765,7 @@ try {
 
   # Export workspace (no token confirm expected because we cleared token at start).
   $null = Invoke-AgentBrowserEvalResult -Script "(() => { window.__kitstudioE2E.downloads = []; return true; })()"
+  Ensure-ToolbarMenuOpen
   Invoke-AgentBrowser @("click", "#exportWorkspaceButton") | Out-Null
   Start-Sleep -Milliseconds 300
   Invoke-AgentBrowser @("screenshot", $shotWorkspaceExport) | Out-Null

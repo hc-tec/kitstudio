@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-08T16:20:00+08:00
+> 更新时间：2026-04-08T22:58:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -58,6 +58,12 @@
   - [x] `targetInput` 变成可观测宿主输入：focus/blur/input/select/Enter 都会更新状态，并把关键事件作为 `host.state.update` 打到 Inspector
   - [x] `composer` 状态、observe/intercept 开关、网络能力在首屏做摘要，不再要求开发者翻日志猜当前宿主状态
   - 涉及文件：`web/index.html`、`web/app.js`、`web/styles.src.css`、`web/styles.css`、`PROGRESS.md`
+- [x] 视觉 E2E 回归（agent-browser）恢复通过：
+  - [x] 修复 `kitstudio.config.json` 默认挂载路径（改为 `../../../function-kits` 与 `../../../function-kit-runtime-sdk`），解决 Runner 报 `ENOENT`、Packages 为空、E2E 假失败
+  - [x] `scripts/e2e.ps1` 同步新 UI：自动展开 `Packages / Context / Remote Attach` 折叠区，并在点击顶栏导入/导出前自动展开“工作区工具”
+  - [x] 重新执行 `powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1`，完整通过并产出截图
+  - 关键产物：`e2e/screenshots/kitstudio-e2e-99-annotated.png`、`e2e/screenshots/kitstudio-e2e-04-ime-hooks-observe.png`、`e2e/screenshots/kitstudio-e2e-05-ime-hooks-intercept.png`
+  - 涉及文件：`kitstudio.config.json`、`scripts/e2e.ps1`、`README.md`
 - [x] Host Simulator：支持“下载中心/商店 UI 做成 Store Kit”的特权管理接口（用于开发/回放）
   - 需求文档：`../../../function-kits/store/DOWNLOAD_CENTER_AS_KIT.md`
   - [x] `kits.sync.request` / `kits.sync`（已安装/内置 kits 列表 + enabled/pinned/permissions 摘要）

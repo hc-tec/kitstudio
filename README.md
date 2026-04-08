@@ -118,10 +118,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 
 ## 默认挂载
 
-`kitstudio.config.json` 默认挂载当前 workspace 的：
+`kitstudio.config.json` 默认挂载当前工程里的：
 
-- `../function-kits`（浏览器式 kit UI）
-- `../function-kit-runtime-sdk`（浏览器 bundle）
+- `../../../function-kits`（浏览器式 kit UI）
+- `../../../function-kit-runtime-sdk`（浏览器 bundle）
 
 如果你的目录结构不同，可以编辑 `kitstudio.config.json`，或用环境变量覆盖：
 
