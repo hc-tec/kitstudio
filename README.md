@@ -35,6 +35,12 @@ npm run electron
 - UI 使用 shadcn/ui 风格（Tailwind + CSS variables tokens），并支持 Light / Dark / System 主题切换（右上角「主题」）。
 - 若你要改 UI 样式：先执行 `npm install`，然后执行 `npm run css:watch`（或 `npm run css:build`）。
 
+## Local-First（当前主路线）
+
+- 推荐主流程：`Workspace` → `Host Input Lab` → `Inspector / Network / Files / Tasks`。
+- 先在本地 Host Simulator 里把打字、权限、网络、文件、安装链路跑通，再看更低频的实验能力。
+- 当前本地优先缺口清单：`LOCAL_FIRST_GAPS.md`
+
 ## IME 视角（手机预览）
 
 - 中间 Runner 右上角「视角」支持 IME 面板/Inline 的固定 viewport（更贴近“输入法功能件”的真实尺寸）。
@@ -47,7 +53,9 @@ npm run electron
   - `binding.invoke`（用于 `bridge-debugger` 验收绑定触发链路）
   - `send.intercept.ime_action.intent`（用于拦截器/策略调试）
 
-## Remote Attach（HTTP/SSE）
+## Experimental：Remote Attach（HTTP/SSE）
+
+> 说明：Remote Attach 继续保留，但已降级为实验能力，不是当前日常开发主流程。
 
 - 左侧 `Remote Attach`：`channel` 可留空直接连接（会自动选择最近活跃 channel，或展开 Channels 列表引导你选择）。
 - 连接后会通过 SSE 订阅：`GET /api/attach/stream?channelId=<channel>`
@@ -72,8 +80,8 @@ npm run electron
 
 ## Workspace（项目化）
 
-- 顶栏「导出工作区 / 导入工作区」保存/恢复：主题、Runner 视角/缩放/键盘、Remote Attach 配置、以及当前会话快照（可回放）。
-- 若当前填写了 Remote Attach token，导出时会提示是否把 token 明文写入工作区文件（取消=不包含）。
+- 顶栏「导出工作区 / 导入工作区」保存/恢复：主题、Runner 视角/缩放/键盘、可选的 Remote Attach 配置、以及当前会话快照（可回放）。
+- 若当前填写了 Remote Attach token，导出时会提示是否把这个实验能力的 token 明文写入工作区文件（取消=不包含）。
 
 ## Kit Packages（Catalog / ZIP，对接 Android Download Center）
 
@@ -111,7 +119,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
   - `file-upload-lab`：`settings.open` / `storage.get/set` / `files.pick` / `network.fetch(bodyRef)`（`/api/e2e/echo`）
   - `task.cancel`：对慢 `network.fetch`（`/api/e2e/delay`）发起取消，断言任务进入 `canceled`
   - DevTools Panels：Inspector/Storage/Network/Files/Tasks（含清空/同步/导出会话/导入会话/Reload Kit）
-  - Remote Attach：连接/Channels 列表/一次性 Pair Code
+  - Experimental / Remote Attach：连接/Channels 列表/一次性 Pair Code
   - `bridge-debugger`：模拟 `binding.invoke`
   - `ime-hooks`：`input.observe.best_effort` + `send.intercept.ime_action`（intent→result→宿主落地）
 - 截图输出：`e2e/screenshots/kitstudio-e2e*.png`（包含 `kitstudio-e2e-99-annotated.png` 的可视化标注截图）

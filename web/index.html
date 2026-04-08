@@ -128,8 +128,8 @@
               <div id="networkSummary" class="overview-value mono">0 requests</div>
             </div>
             <div class="overview-item">
-              <div class="overview-label">Remote</div>
-              <div id="remoteSummary" class="overview-value mono">disconnected</div>
+              <div class="overview-label">Experimental</div>
+              <div id="remoteSummary" class="overview-value mono">Remote Attach · off by default</div>
             </div>
           </div>
           <div class="kv">
@@ -159,11 +159,19 @@
           <details id="remoteAttachSection" class="section-block">
             <summary class="section-block__summary">
               <div>
-                <div class="section-block__title">Remote Attach</div>
-                <div class="muted">只在需要远端抓包、桥接或 Remote Host 时展开。</div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <div class="section-block__title">Remote Attach</div>
+                  <span class="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    Experimental
+                  </span>
+                </div>
+                <div class="muted">默认不用。先把本地 Host Simulator、Host Input Lab 和 Inspector 跑通，再考虑远端抓包。</div>
               </div>
             </summary>
             <div class="section-block__body">
+              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                这是实验能力，不属于当前主流程。日常开发优先走本地链路，只有在验证 transport / pairing / bridge 时再临时展开。
+              </div>
               <label class="block">
             <div class="muted">channel</div>
             <input
@@ -174,7 +182,7 @@
               aria-label="Remote attach channel"
             />
           </label>
-          <div class="hint">提示：channel 留空也可以直接连接；会自动选择最近活跃的 channel，或展开列表让你选择。</div>
+          <div class="hint">提示：仅在实验远端 transport 时使用。channel 留空可自动选择最近活跃的 channel，或展开列表手动选择。</div>
 
           <div class="row row--tight flex-nowrap">
             <button
@@ -208,14 +216,14 @@
             </label>
           </div>
 
-          <div id="remoteAttachStatus" class="hint mono">未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
-          <div id="remoteAttachModeHint" class="hint">提示：抓包只进入 Inspector；桥接会把 remote 的 host→ui 注入到当前 kit。</div>
+          <div id="remoteAttachStatus" class="hint mono">Experimental · 未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
+          <div id="remoteAttachModeHint" class="hint">实验提示：抓包只进入 Inspector；本地开发仍建议先用 Host Simulator。</div>
 
               <details id="remoteAttachAdvanced" class="section-block section-block--nested">
                 <summary class="section-block__summary section-block__summary--nested">
                   <div>
-                    <div class="section-block__title">高级 / Channels</div>
-                    <div class="muted">配对码、SSE URL、POST 示例和活跃 channel 列表。</div>
+                    <div class="section-block__title">高级 / Pairing & Channels</div>
+                    <div class="muted">只在需要验证实验 attach transport 时使用：配对码、SSE URL、POST 示例和活跃 channel 列表。</div>
                   </div>
                 </summary>
                 <div class="section-block__body">

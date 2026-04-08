@@ -892,38 +892,38 @@ function updateRemoteAttachUi() {
 
   if (elements.remoteAttachModeHint) {
     if (mode === "observe") {
-      elements.remoteAttachModeHint.textContent = "提示：抓包只进入 Inspector，不会影响当前 kit。";
+      elements.remoteAttachModeHint.textContent = "实验提示：抓包只进入 Inspector，不会影响当前 kit；日常开发仍建议先用本地 Host Simulator。";
     } else if (mode === "tap") {
       elements.remoteAttachModeHint.textContent =
-        "提示：镜像会把本地 kit↔host 的 envelopes 写入 channel（远端可订阅），但不会影响本地 Host Simulator。";
+        "实验提示：镜像会把本地 kit↔host 的 envelopes 写入 channel（远端可订阅），但不会影响本地 Host Simulator。";
     } else if (mode === "bridge") {
       elements.remoteAttachModeHint.textContent =
-        "提示：桥接会在镜像基础上，把 remote 的 host→ui 注入到当前 kit（kitId 匹配才注入）。";
+        "实验提示：桥接会在镜像基础上，把 remote 的 host→ui 注入到当前 kit（kitId 匹配才注入）；只建议在本地链路已跑通后临时使用。";
     } else {
       elements.remoteAttachModeHint.textContent =
-        "提示：Remote Host 模式会绕过本地 Host Simulator（除 bridge.ready 外不再响应），需要远端宿主回包。";
+        "高风险实验：Remote Host 模式会绕过本地 Host Simulator（除 bridge.ready 外不再响应），需要远端宿主完整回包。";
     }
   }
 
-  const base = "GET /api/attach/stream · POST /api/attach/envelope";
+  const base = "Experimental · GET /api/attach/stream · POST /api/attach/envelope";
   if (status === "connecting") {
-    elements.remoteAttachStatus.textContent = `连接中（channel=${channelId} · mode=${mode}） · ${base}`;
+    elements.remoteAttachStatus.textContent = `实验连接中（channel=${channelId} · mode=${mode}） · ${base}`;
     renderWorkspaceSummary();
     return;
   }
   if (connected) {
-    elements.remoteAttachStatus.textContent = `已连接（channel=${channelId} · mode=${mode}） · ${base}`;
+    elements.remoteAttachStatus.textContent = `实验已连接（channel=${channelId} · mode=${mode}） · ${base}`;
     renderWorkspaceSummary();
     return;
   }
   if (status === "error") {
     const errorText = safeText(state.remoteAttach.lastError) || "unknown";
-    elements.remoteAttachStatus.textContent = `连接异常（channel=${channelId} · mode=${mode}） · ${errorText} · ${base}`;
+    elements.remoteAttachStatus.textContent = `实验连接异常（channel=${channelId} · mode=${mode}） · ${errorText} · ${base}`;
     renderWorkspaceSummary();
     return;
   }
 
-  elements.remoteAttachStatus.textContent = `未连接（mode=${mode}） · ${base}`;
+  elements.remoteAttachStatus.textContent = `实验未连接（mode=${mode}） · ${base}`;
   renderWorkspaceSummary();
 }
 
@@ -1680,7 +1680,7 @@ function initRemoteAttachControls() {
       elements.remoteGeneratePairCodeButton.disabled = false;
       if (!resp.ok || !resp.code) {
         if (resp.status === 401) {
-          alert("生成配对码需要 token：请先在上方填写 Remote Attach token。");
+          alert("生成配对码需要 token：请先在上方填写 Experimental / Remote Attach token。");
         } else {
           alert(`生成失败：HTTP ${resp.status || "error"}`);
         }
@@ -2572,7 +2572,7 @@ async function exportWorkspace() {
   const filename = `kitstudio-workspace-${kitId}-${formatFileTimestamp()}.json`;
   const token = getActiveRemoteAttachToken();
   const includeToken = token
-    ? confirm("导出工作区将包含 Remote Attach token（明文）。\n\n确定包含？取消=不包含。")
+    ? confirm("导出工作区将包含 Experimental / Remote Attach token（明文）。\n\n确定包含？取消=不包含。")
     : false;
   await saveJsonFile(filename, buildWorkspaceSnapshot({ includeToken }));
 }
@@ -3048,7 +3048,13 @@ function renderWorkspaceSummary() {
     elements.networkSummary.textContent = `${state.grantedPermissions.has("network.fetch") ? "enabled" : "idle"} · ${networkCount} req`;
   }
   if (elements.remoteSummary) {
-    elements.remoteSummary.textContent = `${remoteMode} · ${remoteStatus}`;
+    if (state.remoteAttach?.connected === true) {
+      elements.remoteSummary.textContent = `Remote Attach · experimental · ${remoteMode}`;
+    } else if (remoteStatus === "error") {
+      elements.remoteSummary.textContent = "Remote Attach · experimental · error";
+    } else {
+      elements.remoteSummary.textContent = "Remote Attach · off by default";
+    }
   }
 
   if (!elements.hostCapabilitySummary) {

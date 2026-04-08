@@ -52,3 +52,19 @@
 - `kitstudio.config.json`
 - `scripts/e2e.ps1`
 - `README.md`
+
+### 路线收缩：Remote Attach 降级为 Experimental
+
+- 目标：停止让 `Remote Attach` 继续占据主流程心智，把 KitStudio 明确收敛到 `local-first`。
+- 结果：
+  - `Workspace` 概览里的 `Remote` 改为 `Experimental`，默认文案变成 `Remote Attach · off by default`
+  - 左侧 `Remote Attach` 区块明确标记 `Experimental`，并补上“先跑通本地 Host Simulator / Host Input Lab”的说明
+  - `Remote Attach` 的状态文案和 mode hint 全部改为实验特性口径，不再暗示它是日常开发必经路径
+  - 新增本地优先缺口清单：`LOCAL_FIRST_GAPS.md`
+
+### 本次采用的 UI/UX 准则（路线收缩）
+
+- Information hierarchy：把实验能力降级，避免继续和高频本地开发动作抢第一屏注意力。
+- Progressive disclosure：Remote Attach 继续保留在折叠区，但通过 `Experimental` 标记和 warning copy 明确它不是默认路径。
+- Accessibility：保留原有 `details/summary` 结构和可聚焦控件，不通过隐藏交互去“假装删除”能力。
+- Style consistency：沿用现有 token / pill 语言，只做降权和说明，不再引入新的视觉系统。

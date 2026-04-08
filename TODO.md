@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-08T23:26:00+08:00
+> 更新时间：2026-04-08T23:55:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -72,12 +72,20 @@
   - [x] `kits.uninstall` / `kits.settings.update`（enabled/pinned/permissionOverrides）
   - [x] `catalog.*`（sources/get/set/refresh/sync）：用于模拟多目录源与错误态
   - [x] `files.download` + `files.getUrl`：把远程图标/截图下载到 FileStore 并给 kit 返回“可在 iframe 内加载的本地 URL”（对齐 Android WebView 的“禁止外网资源加载”模型）
+- [ ] Local-first 收敛（当前主路线）：
+  - [x] 路线声明：`Remote Attach` 降级为实验能力，不再占据当前主流程优先级
+  - [x] UI 降权：左侧 `Remote Attach` 明确标记 `Experimental`，`Workspace` 概览同步降权
+  - [x] 缺口清单：新增 `LOCAL_FIRST_GAPS.md`
+  - [ ] 首屏再减噪一轮：继续压缩 `Packages / Context / Permissions` 的低频说明和视觉重量
+  - [ ] 本地高频链路补强：输入 / 网络 / 文件 / 安装分别补更直白的空态、错态和回执
+  - [ ] `agent-browser` 继续扩展：优先覆盖 local-first 主路径，而不是远程调试路径
+  - 涉及文件：`LOCAL_FIRST_GAPS.md`、`web/index.html`、`web/app.js`、`README.md`、`PROGRESS.md`
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 
 - [x] Runner 升级为 Electron（更接近“微信开发者工具”形态）
   - [x] `npm run electron`：自动拉起 server 并加载 `http://127.0.0.1:39001/`
-- [ ] Remote Attach：
+- [ ] Remote Attach（实验能力，暂停作为主路线推进）：
   - [x] HTTP/SSE 骨架：`/api/attach/envelope` + `/api/attach/stream` + DevTools UI 订阅（用于抓包/验收）
   - [x] Attach 体验增强：连接后自动拉取 history + eventId 去重 + 保留 receivedAt 时间戳
   - [x] Attach 模式：抓包（observe）/ 镜像（tap）/ 桥接（bridge）/ Remote Host（绕过本地 Host Simulator）
