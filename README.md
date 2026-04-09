@@ -116,6 +116,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 - 当前覆盖：
   - UI：Light/Dark 主题切换；Runner 视角/缩放/键盘 mock；Workspace 导入/导出；Packages（Catalog/ZIP 复制、filter）
   - Host Simulator：权限 revoke/grant + sync；context editor sync/reset
+  - Host Input Lab：selection、`Shift+Enter` 本地换行、Enter / IME action 差异
   - `file-upload-lab`：`settings.open` / `storage.get/set` / `files.pick` / `network.fetch(bodyRef)`（`/api/e2e/echo`）
   - `task.cancel`：对慢 `network.fetch`（`/api/e2e/delay`）发起取消，断言任务进入 `canceled`
   - DevTools Panels：Inspector/Storage/Network/Files/Tasks（含清空/同步/导出会话/导入会话/Reload Kit）

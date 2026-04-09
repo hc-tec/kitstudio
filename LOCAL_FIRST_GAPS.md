@@ -16,9 +16,9 @@
 
 - 目标：让开发者不用猜“打字有没有真的进宿主”。
 - 还缺：
-  - `focus / input / select / Enter / composer` 的摘要需要更稳定、更直白
-  - 本地 empty/error state 需要更明确，避免只有日志里才看得出问题
-  - 再补至少一轮 `agent-browser` 视觉 E2E，覆盖连续输入、selection 变化、Enter / Shift+Enter 差异
+  - `Host Input Lab` 已补 selection / Shift+Enter / IME action 的可视反馈，但连续输入与 composer 活跃场景仍可再补一轮
+  - 权限被拦住时的 blocked state 已更直白，但还可以继续补更强的恢复路径提示
+  - 仍需要更多“本地输入链路专用”示例或 fixture，避免开发者只在 `ime-hooks` 里验证
 
 ### 2. 本地网络链路更完整
 

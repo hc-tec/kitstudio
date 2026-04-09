@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-08T23:55:00+08:00
+> 更新时间：2026-04-09T00:37:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -76,10 +76,13 @@
   - [x] 路线声明：`Remote Attach` 降级为实验能力，不再占据当前主流程优先级
   - [x] UI 降权：左侧 `Remote Attach` 明确标记 `Experimental`，`Workspace` 概览同步降权
   - [x] 缺口清单：新增 `LOCAL_FIRST_GAPS.md`
+  - [x] Host Input Lab 补强：新增动态状态条、`Host snapshot`、更直白的 `Input / Observe / Enter / Composer` 摘要
+  - [x] `agent-browser` 补强：新增 selection 与 `Shift+Enter` 的视觉断言与截图
   - [ ] 首屏再减噪一轮：继续压缩 `Packages / Context / Permissions` 的低频说明和视觉重量
   - [ ] 本地高频链路补强：输入 / 网络 / 文件 / 安装分别补更直白的空态、错态和回执
   - [ ] `agent-browser` 继续扩展：优先覆盖 local-first 主路径，而不是远程调试路径
-  - 涉及文件：`LOCAL_FIRST_GAPS.md`、`web/index.html`、`web/app.js`、`README.md`、`PROGRESS.md`
+  - 关键产物：`e2e/screenshots/kitstudio-e2e-04b-host-input-selection.png`、`e2e/screenshots/kitstudio-e2e-05b-host-input-shift-enter.png`
+  - 涉及文件：`LOCAL_FIRST_GAPS.md`、`web/index.html`、`web/app.js`、`web/styles.src.css`、`scripts/e2e.ps1`、`README.md`、`PROGRESS.md`
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 

@@ -578,6 +578,35 @@
     @apply mt-1 text-xs text-muted-foreground;
   }
 
+  .hint--eyebrow {
+    @apply mt-3 mb-1 text-[11px] font-medium uppercase tracking-[0.08em];
+  }
+
+  .status-callout {
+    @apply mt-2 rounded-lg border px-3 py-2 text-xs;
+    line-height: 1.45;
+  }
+
+  .status-callout--muted {
+    @apply border-border/70 bg-muted/35 text-muted-foreground;
+  }
+
+  .status-callout--ok {
+    @apply border-emerald-500/30 bg-emerald-500/10 text-emerald-700;
+  }
+
+  .dark .status-callout--ok {
+    @apply text-emerald-300;
+  }
+
+  .status-callout--warn {
+    @apply border-amber-500/30 bg-amber-500/10 text-amber-700;
+  }
+
+  .dark .status-callout--warn {
+    @apply text-amber-300;
+  }
+
   .section-block {
     @apply grid gap-0;
   }

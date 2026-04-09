@@ -63,6 +63,7 @@ const elements = {
   networkSummary: document.getElementById("networkSummary"),
   remoteSummary: document.getElementById("remoteSummary"),
   hostCapabilitySummary: document.getElementById("hostCapabilitySummary"),
+  hostInputStatusLine: document.getElementById("hostInputStatusLine"),
   targetInputState: document.getElementById("targetInputState"),
   observeStateSummary: document.getElementById("observeStateSummary"),
   interceptStateSummary: document.getElementById("interceptStateSummary"),
@@ -3019,6 +3020,183 @@ function formatSelectionLabel(selectionStart, selectionEnd) {
   return selectionStart === selectionEnd ? `${selectionStart}` : `${selectionStart}-${selectionEnd}`;
 }
 
+function clipTextPreview(value, maxLength = 80) {
+  if (typeof value !== "string" || value.length <= maxLength) {
+    return value || "";
+  }
+  return `${value.slice(0, maxLength)}…`;
+}
+
+function describeTargetInputState(snapshot, lastEvent, lastDetails) {
+  const eventName = safeText(lastEvent) || "idle";
+  const details = isPlainObject(lastDetails) ? lastDetails : {};
+
+  if (eventName.startsWith("ime_action.")) {
+    return `IME ${eventName.replace("ime_action.", "")} · ${snapshot.textLength} chars${snapshot.focused ? " · focus" : ""}`;
+  }
+
+  if (details.inputType === "insertLineBreak") {
+    return `newline · ${snapshot.textLength} chars${snapshot.focused ? " · focus" : ""}`;
+  }
+
+  if (snapshot.selectionSize > 0) {
+    return `selected ${snapshot.selectionSize} chars · ${snapshot.textLength} total${snapshot.focused ? " · focus" : ""}`;
+  }
+
+  if (snapshot.textLength === 0) {
+    return snapshot.focused ? "ready · empty · focus" : "idle · empty";
+  }
+
+  if (eventName === "targetInput.clear") {
+    return snapshot.focused ? "cleared · empty · focus" : "cleared · empty";
+  }
+
+  if (eventName === "targetInput.enter") {
+    return details.autoImeIntent === true
+      ? `enter -> IME intent · ${snapshot.textLength} chars${snapshot.focused ? " · focus" : ""}`
+      : `enter -> newline · ${snapshot.textLength} chars${snapshot.focused ? " · focus" : ""}`;
+  }
+
+  if (eventName === "targetInput.input") {
+    return `typing · ${snapshot.textLength} chars · caret ${snapshot.selectionEnd}${snapshot.focused ? " · focus" : ""}`;
+  }
+
+  if (eventName === "targetInput.select") {
+    return `caret ${snapshot.selectionEnd} · ${snapshot.textLength} chars${snapshot.focused ? " · focus" : ""}`;
+  }
+
+  return `${eventName} · ${snapshot.textLength} chars · sel ${formatSelectionLabel(snapshot.selectionStart, snapshot.selectionEnd)}${snapshot.focused ? " · focus" : ""}`;
+}
+
+function describeObserveSummary(observe, observeRequested, observeGranted) {
+  if (observe?.enabled) {
+    return `live · ${observe.throttleMs}ms / ${observe.maxChars} chars`;
+  }
+  if (observeRequested && !observeGranted) {
+    return "blocked · permission";
+  }
+  return observeRequested ? "off · kit idle" : "off";
+}
+
+function describeInterceptSummary(interceptAllowed, interceptRegistered, interceptRequested) {
+  if (interceptRegistered && interceptAllowed) {
+    return "intent active";
+  }
+  if (interceptRequested && !interceptAllowed) {
+    return "blocked · permission";
+  }
+  return interceptAllowed ? "newline only" : interceptRequested ? "blocked" : "newline";
+}
+
+function describeComposerSummary(composerTextLength) {
+  if (!state.composer.open) {
+    return "closed";
+  }
+  return state.composer.focused ? `live · ${composerTextLength} chars` : `open · ${composerTextLength} chars`;
+}
+
+function setStatusCallout(node, text, tone = "muted") {
+  if (!node) {
+    return;
+  }
+  node.textContent = text;
+  node.className = "status-callout";
+  node.classList.add(`status-callout--${tone}`);
+}
+
+function buildHostInputStatusModel({
+  snapshot,
+  observe,
+  observeRequested,
+  observeGranted,
+  interceptAllowed,
+  interceptRegistered,
+  interceptRequested,
+  lastEvent,
+  lastDetails
+}) {
+  const eventName = safeText(lastEvent) || "idle";
+  const details = isPlainObject(lastDetails) ? lastDetails : {};
+
+  if (observeRequested && !observeGranted) {
+    return {
+      tone: "warn",
+      statusText: "Observe 被拦住：先在 Permissions 里授权 input.observe.best_effort。",
+      hintText: "下一步：授权后重新打字，确认 context.sync 会自动更新。"
+    };
+  }
+
+  if (interceptRequested && !interceptAllowed) {
+    return {
+      tone: "warn",
+      statusText: "IME action 被拦住：先在 Permissions 里授权 send.intercept.ime_action。",
+      hintText: "下一步：授权后再对比 Shift+Enter 和 Enter。"
+    };
+  }
+
+  if (eventName.startsWith("ime_action.")) {
+    return {
+      tone: "ok",
+      statusText: "IME action 已生效：Enter 现在会走 send.intercept.ime_action，宿主结果也会落回输入框。",
+      hintText: "下一步：再选中一段文字，确认 selectedText 和 IME action 可以一起观察。"
+    };
+  }
+
+  if (details.inputType === "insertLineBreak") {
+    return {
+      tone: "ok",
+      statusText: "本地换行：Shift+Enter 只会插入换行，不会触发 IME intent。",
+      hintText: interceptRegistered
+        ? "下一步：再按 Enter，确认它会切到 IME intent。"
+        : "下一步：如果要测 IME action，让 kit 注册 send.intercept.ime_action。"
+    };
+  }
+
+  if (snapshot.selectionSize > 0) {
+    return {
+      tone: "ok",
+      statusText: `选中已生效：${snapshot.selectionSize} chars 已选中，下一次 context.sync 会带上 selectedText。`,
+      hintText: observe?.enabled
+        ? "下一步：继续输入或切回 kit，确认最近一次上下文快照里的 selectedText。"
+        : "下一步：在 kit 里开启 input.observe.best_effort，再继续输入看自动同步。"
+    };
+  }
+
+  if (observe?.enabled && snapshot.focused && snapshot.textLength > 0) {
+    return {
+      tone: "ok",
+      statusText: `输入中：当前 ${snapshot.textLength} chars，context.sync 会跟着更新。`,
+      hintText: interceptRegistered
+        ? "下一步：对比 Shift+Enter 和 Enter 的差异。"
+        : interceptAllowed
+          ? "下一步：kit 还没注册 send.intercept.ime_action；注册后再按 Enter。"
+          : "下一步：先选中一段文字，再去比较本地换行和 IME action。"
+    };
+  }
+
+  if (snapshot.focused) {
+    return {
+      tone: "muted",
+      statusText: "就绪：目标输入框已聚焦，可以直接打字或选中内容。",
+      hintText: "下一步：先输入几行文字，再选中一段看 selectedText。"
+    };
+  }
+
+  if (snapshot.textLength === 0) {
+    return {
+      tone: "muted",
+      statusText: "就绪：点击输入框开始。打字、选中和 Enter / Shift+Enter 差异都会在这里给出反馈。",
+      hintText: "下一步：输入几行文字，然后测试 selection 和 Enter / Shift+Enter。"
+    };
+  }
+
+  return {
+    tone: "muted",
+    statusText: `待继续：本地输入框里还有 ${snapshot.textLength} chars，重新聚焦后可继续验证。`,
+    hintText: "下一步：点击输入框继续，或清空后重新做一轮本地输入验证。"
+  };
+}
+
 function appendStatusPill(container, label, tone = "muted") {
   if (!container) {
     return;
@@ -3087,50 +3265,66 @@ function renderWorkspaceSummary() {
 
 function renderHostInputLab() {
   const snapshot = readTargetInputSnapshot();
+  const targetText = typeof elements.targetInput?.value === "string" ? elements.targetInput.value : "";
+  const selectedText = snapshot.selectionSize > 0 ? targetText.slice(snapshot.selectionStart, snapshot.selectionEnd) : "";
   const composerTextLength = typeof state.composer?.text === "string" ? state.composer.text.length : 0;
   const observe = state.observe?.bestEffort;
+  const requestedPermissions = Array.isArray(state.requestedPermissions) ? state.requestedPermissions : [];
+  const observeRequested = requestedPermissions.includes("input.observe.best_effort");
+  const observeGranted = state.grantedPermissions.has("input.observe.best_effort");
   const interceptAllowed = state.grantedPermissions.has("send.intercept.ime_action");
+  const interceptRequested = requestedPermissions.includes("send.intercept.ime_action");
   const interceptRegistered = state.intercept?.registered === true;
+  const statusModel = buildHostInputStatusModel({
+    snapshot,
+    observe,
+    observeRequested,
+    observeGranted,
+    interceptAllowed,
+    interceptRegistered,
+    interceptRequested,
+    lastEvent: state.hostInput.lastEvent,
+    lastDetails: state.hostInput.lastDetails
+  });
 
   if (elements.targetInputState) {
-    elements.targetInputState.textContent = `${safeText(state.hostInput.lastEvent) || "idle"} · ${snapshot.textLength} chars · sel ${formatSelectionLabel(snapshot.selectionStart, snapshot.selectionEnd)}${snapshot.focused ? " · focus" : ""}`;
+    elements.targetInputState.textContent = describeTargetInputState(snapshot, state.hostInput.lastEvent, state.hostInput.lastDetails);
   }
   if (elements.observeStateSummary) {
-    elements.observeStateSummary.textContent = observe?.enabled ? `on · ${observe.throttleMs}ms` : "off";
+    elements.observeStateSummary.textContent = describeObserveSummary(observe, observeRequested, observeGranted);
   }
   if (elements.interceptStateSummary) {
-    elements.interceptStateSummary.textContent = interceptRegistered ? "registered" : interceptAllowed ? "ready" : "off";
+    elements.interceptStateSummary.textContent = describeInterceptSummary(interceptAllowed, interceptRegistered, interceptRequested);
   }
   if (elements.composerStateSummary) {
-    elements.composerStateSummary.textContent = state.composer.open
-      ? `${state.composer.focused ? "open/focus" : "open"} · ${composerTextLength} chars`
-      : "closed";
+    elements.composerStateSummary.textContent = describeComposerSummary(composerTextLength);
+  }
+  if (elements.hostInputStatusLine) {
+    setStatusCallout(elements.hostInputStatusLine, statusModel.statusText, statusModel.tone);
   }
   if (elements.hostInputHint) {
-    const hintParts = [];
-    if (observe?.enabled) {
-      hintParts.push(`observe 已开启（${observe.throttleMs}ms / ${observe.maxChars} chars）。`);
-    } else {
-      hintParts.push("要让打字自动下发 context.sync，请在 kit 内开启 input.observe.best_effort。");
-    }
-    if (interceptRegistered && interceptAllowed) {
-      hintParts.push("Enter 会触发 IME intent；Shift+Enter 保留换行。");
-    } else if (interceptAllowed) {
-      hintParts.push("已授权 intercept，但 kit 还没注册 send.intercept.ime_action。");
-    } else {
-      hintParts.push("要测试 IME action，请授权并在 kit 内注册 send.intercept.ime_action。");
-    }
-    elements.hostInputHint.textContent = hintParts.join(" ");
+    elements.hostInputHint.textContent = statusModel.hintText;
   }
   if (elements.composerPreview) {
     elements.composerPreview.textContent = prettyJson({
-      open: state.composer.open,
-      focused: state.composer.focused,
-      composerId: state.composer.composerId,
-      text: state.composer.text,
-      selectionStart: state.composer.selectionStart,
-      selectionEnd: state.composer.selectionEnd,
-      lastInputEvent: state.hostInput.lastEvent
+      targetInput: {
+        focused: snapshot.focused,
+        textLength: snapshot.textLength,
+        selectionStart: snapshot.selectionStart,
+        selectionEnd: snapshot.selectionEnd,
+        selectionSize: snapshot.selectionSize,
+        selectedTextPreview: clipTextPreview(selectedText, 64),
+        lastEvent: safeText(state.hostInput.lastEvent) || "idle",
+        lastDetails: state.hostInput.lastDetails
+      },
+      composer: {
+        open: state.composer.open,
+        focused: state.composer.focused,
+        composerId: state.composer.composerId,
+        text: state.composer.text,
+        selectionStart: state.composer.selectionStart,
+        selectionEnd: state.composer.selectionEnd
+      }
     });
   }
 }

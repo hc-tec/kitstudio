@@ -68,3 +68,34 @@
 - Progressive disclosure：Remote Attach 继续保留在折叠区，但通过 `Experimental` 标记和 warning copy 明确它不是默认路径。
 - Accessibility：保留原有 `details/summary` 结构和可聚焦控件，不通过隐藏交互去“假装删除”能力。
 - Style consistency：沿用现有 token / pill 语言，只做降权和说明，不再引入新的视觉系统。
+
+## 2026-04-09
+
+### Host Input Lab 本地输入链路补强
+
+- 目标：把 `Host Input Lab` 从“原始调试字段”提升成开发者一眼能读懂的本地输入反馈面板。
+- 结果：
+  - 新增动态状态条：明确显示当前是就绪、输入中、选中已生效、本地换行，还是 IME action 已生效。
+  - `Input / Observe / Enter / Composer` 四个摘要改成更直白的人话状态，不再只暴露原始 event name。
+  - `Host snapshot` 现在同时展示 `targetInput` 和 `composer`，包含 `selectedTextPreview` 与 `lastDetails`，不用只靠 Inspector 猜测。
+  - `Host Input Lab` 标题与按钮文案同步改成更本地优先的表达：突出 selection、Enter / Shift+Enter 与 IME action 的差异。
+
+### 视觉 E2E 补强（本地输入）
+
+- `scripts/e2e.ps1` 现在新增两段 `agent-browser` 视觉断言：
+  - selection：选中 `hello-from-e2e` 的前 5 个字符，并校验 UI 显示 `selected 5 chars`、`selectedText`
+  - Shift+Enter：在 intercept 已注册时，先验证 `Shift+Enter` 只做本地换行，再验证真正的 IME action
+- 新增截图：
+  - `e2e/screenshots/kitstudio-e2e-04b-host-input-selection.png`
+  - `e2e/screenshots/kitstudio-e2e-05b-host-input-shift-enter.png`
+- 验证：
+  - `node --check web/app.js`
+  - `npm run css:build`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1`
+
+### 本次采用的 UI/UX 准则（本地输入）
+
+- Forms & Feedback：空态、选中态、换行态和 IME action 态都给出近场反馈，不让开发者只靠日志猜。
+- Information hierarchy：保留 4 个核心摘要块，把更细的原始细节下沉到 `Host snapshot`。
+- Accessibility：状态条使用 `aria-live="polite"`，仍保留按钮与 textarea 的标准焦点路径。
+- Layout & Responsive：只增加一条状态条和一个轻量 eyebrow，不把左侧卡片重新堆回杂乱状态。

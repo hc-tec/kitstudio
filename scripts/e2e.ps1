@@ -259,8 +259,10 @@ try {
   $shotRemoteAttachChannels = Join-Path $screenshotDir "kitstudio-e2e-03c-remote-attach-channels.png"
   $shotRemoteAttachPairCode = Join-Path $screenshotDir "kitstudio-e2e-03d-remote-attach-pair-code.png"
   $shotHostInputObserve = Join-Path $screenshotDir "kitstudio-e2e-04a-host-input-observe.png"
+  $shotHostInputSelection = Join-Path $screenshotDir "kitstudio-e2e-04b-host-input-selection.png"
   $shotHooksObserve = Join-Path $screenshotDir "kitstudio-e2e-04-ime-hooks-observe.png"
   $shotHostInputIntercept = Join-Path $screenshotDir "kitstudio-e2e-05a-host-input-intercept.png"
+  $shotHostInputShiftEnter = Join-Path $screenshotDir "kitstudio-e2e-05b-host-input-shift-enter.png"
   $shotHooksIntercept = Join-Path $screenshotDir "kitstudio-e2e-05-ime-hooks-intercept.png"
   $shotAnnotated = Join-Path $screenshotDir "kitstudio-e2e-99-annotated.png"
   $screenshotPath = Join-Path $screenshotDir "kitstudio-e2e.png"
@@ -381,6 +383,7 @@ try {
   const pills = Array.from(document.querySelectorAll('#hostCapabilitySummary .pill')).map((node) => (node.textContent || '').trim()).filter(Boolean);
   return {
     workspaceSummary: text('#workspaceSummary'),
+    hostInputStatusLine: text('#hostInputStatusLine'),
     targetInputState: text('#targetInputState'),
     observeState: text('#observeStateSummary'),
     interceptState: text('#interceptStateSummary'),
@@ -1578,7 +1581,9 @@ try {
 (() => {
   const ta = document.querySelector('#targetInput');
   if (!ta) return false;
+  ta.focus();
   ta.value = 'hello-from-e2e';
+  ta.setSelectionRange(ta.value.length, ta.value.length);
   ta.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 })()
@@ -1615,15 +1620,17 @@ try {
   while ((Get-Date) -lt $deadline) {
     $hostObserveDump = Get-HostInputLabProbe
     $pillText = [string]::Join(" | ", @($hostObserveDump.capabilityPills))
+    $hostInputStatusLine = [string]$hostObserveDump.hostInputStatusLine
     $targetInputState = [string]$hostObserveDump.targetInputState
     $observeState = [string]$hostObserveDump.observeState
     $interceptState = [string]$hostObserveDump.interceptState
     $workspaceSummary = [string]$hostObserveDump.workspaceSummary
     if (
-      $targetInputState.Contains("targetInput.input") -and
+      $targetInputState.Contains("typing") -and
       $targetInputState.Contains("14 chars") -and
-      $observeState.StartsWith("on") -and
-      ($interceptState -eq "ready" -or $interceptState -eq "registered") -and
+      $observeState.StartsWith("live") -and
+      $interceptState.Contains("newline") -and
+      $hostInputStatusLine.Contains("输入中") -and
       $workspaceSummary.Contains("ime-hooks") -and
       $pillText.Contains("Observe on")
     ) {
@@ -1638,6 +1645,44 @@ try {
 
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHostInputObserve) | Out-Null
+
+  $selectionOk = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const ta = document.querySelector('#targetInput');
+  if (!ta) return false;
+  ta.focus();
+  ta.setSelectionRange(0, 5);
+  ta.dispatchEvent(new Event('select', { bubbles: true }));
+  return ta.selectionStart === 0 && ta.selectionEnd === 5;
+})()
+"@
+  if (-not $selectionOk) {
+    throw "failed to create Host Input Lab selection"
+  }
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $hostSelectionOk = $false
+  $hostSelectionDump = $null
+  while ((Get-Date) -lt $deadline) {
+    $hostSelectionDump = Get-HostInputLabProbe
+    $targetInputState = [string]$hostSelectionDump.targetInputState
+    $hostInputStatusLine = [string]$hostSelectionDump.hostInputStatusLine
+    $hostInputHint = [string]$hostSelectionDump.hostInputHint
+    if (
+      $targetInputState.Contains("selected 5 chars") -and
+      $hostInputStatusLine.Contains("选中已生效") -and
+      $hostInputHint.Contains("selectedText")
+    ) {
+      $hostSelectionOk = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $hostSelectionOk) {
+    throw "Host Input Lab selection summary did not update in time: $($hostSelectionDump | ConvertTo-Json -Compress -Depth 5)"
+  }
+
+  Invoke-AgentBrowser @("screenshot", $shotHostInputSelection) | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotHooksObserve) | Out-Null
 
   Write-Host "[kit-studio] e2e: register intercept + simulate intent" -ForegroundColor Cyan
@@ -1692,6 +1737,72 @@ try {
     throw "ime-hooks intercept did not become registered in time"
   }
 
+  $shiftEnterResult = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const ta = document.querySelector('#targetInput');
+  if (!ta) return null;
+  ta.focus();
+  const before = ta.value || '';
+  const start = before.length;
+  const end = before.length;
+  ta.setSelectionRange(start, end);
+  ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+  const next = before.slice(0, start) + '\n' + before.slice(end);
+  ta.value = next;
+  const caret = start + 1;
+  ta.setSelectionRange(caret, caret);
+  const inputEvent = new Event('input', { bubbles: true });
+  try { Object.defineProperty(inputEvent, 'inputType', { value: 'insertLineBreak' }); } catch {}
+  try { Object.defineProperty(inputEvent, 'data', { value: '\n' }); } catch {}
+  ta.dispatchEvent(inputEvent);
+  return { beforeLength: before.length, afterLength: next.length };
+})()
+"@
+  if (-not $shiftEnterResult -or [int]$shiftEnterResult.afterLength -le [int]$shiftEnterResult.beforeLength) {
+    throw "failed to apply Shift+Enter local newline in Host Input Lab"
+  }
+
+  $normalizedShiftEnter = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const ta = document.querySelector('#targetInput');
+  if (!ta) return false;
+  ta.focus();
+  const inputEvent = new Event('input', { bubbles: true });
+  try { Object.defineProperty(inputEvent, 'inputType', { value: 'insertLineBreak' }); } catch {}
+  try { Object.defineProperty(inputEvent, 'data', { value: '\n' }); } catch {}
+  ta.dispatchEvent(inputEvent);
+  return true;
+})()
+"@
+  if (-not $normalizedShiftEnter) {
+    throw "failed to normalize Shift+Enter host input state"
+  }
+
+  $deadline = (Get-Date).AddSeconds(15)
+  $shiftEnterOk = $false
+  $shiftEnterDump = $null
+  while ((Get-Date) -lt $deadline) {
+    $shiftEnterDump = Get-HostInputLabProbe
+    $targetInputState = [string]$shiftEnterDump.targetInputState
+    $hostInputStatusLine = [string]$shiftEnterDump.hostInputStatusLine
+    $hostInputHint = [string]$shiftEnterDump.hostInputHint
+    if (
+      $targetInputState.Contains("newline") -and
+      $hostInputStatusLine.Contains("本地换行") -and
+      $hostInputHint.Contains("再按 Enter")
+    ) {
+      $shiftEnterOk = $true
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $shiftEnterOk) {
+    throw "Host Input Lab Shift+Enter summary did not update in time: $($shiftEnterDump | ConvertTo-Json -Compress -Depth 5)"
+  }
+
+  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+  Invoke-AgentBrowser @("screenshot", $shotHostInputShiftEnter) | Out-Null
+
   $before = (Invoke-AgentBrowser @("get", "value", "#targetInput")).value
   $beforeLen = if ($before) { $before.Length } else { 0 }
 
@@ -1733,16 +1844,16 @@ try {
   while ((Get-Date) -lt $deadline) {
     $hostInterceptDump = Get-HostInputLabProbe
     $pillText = [string]::Join(" | ", @($hostInterceptDump.capabilityPills))
+    $hostInputStatusLine = [string]$hostInterceptDump.hostInputStatusLine
     $targetInputState = [string]$hostInterceptDump.targetInputState
     $observeState = [string]$hostInterceptDump.observeState
     $interceptState = [string]$hostInterceptDump.interceptState
-    $hostInputHint = [string]$hostInterceptDump.hostInputHint
     if (
-      $targetInputState.Contains("ime_action.commit_text") -and
-      $observeState.StartsWith("on") -and
-      $interceptState -eq "registered" -and
+      $targetInputState.Contains("IME commit_text") -and
+      $observeState.StartsWith("live") -and
+      $interceptState.Contains("intent active") -and
       $pillText.Contains("Intercept ready") -and
-      $hostInputHint.Contains("Enter 会触发 IME intent")
+      $hostInputStatusLine.Contains("IME action 已生效")
     ) {
       $hostInterceptOk = $true
       break
