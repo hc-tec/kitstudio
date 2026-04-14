@@ -29,6 +29,8 @@
 - `ai.request` → `ai.response`（本地 demo）
   - `response.type = "json"`：返回 `output.type = "json"`，结构为 `{ candidates }`（用于候选/结构化验证）
   - `response.type = "text"`：返回 `output.type = "text"`（用于正文类预览）
+    - 会优先从 `messages` / `prompt` 里提取 `原文：...` 等提示后的正文，避免把“指令+原文”整段回传给 kit。
+    - 当 `task.title/systemPrompt/prompt` 包含“纠错/最小必要/校对”等关键词时，返回更保守的 minimal-edit demo（避免被纠错类 kit 的边界守卫判定为改写）。
 - `ai.agent.list/run` → `ai.agent.list.result` / `ai.agent.run.result`（本地 stub）
 - `panel.state.update` → `panel.state.ack`
 - `network.fetch` → `network.fetch.result`（Node 代理）

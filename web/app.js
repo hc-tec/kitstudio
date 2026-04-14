@@ -4242,6 +4242,10 @@ function collectStringValues(value, out, depth = 2, limit = 80) {
   }
 }
 
+function stringOrEmpty(value) {
+  return typeof value === "string" ? value : "";
+}
+
 function demoRewriteText(rawText) {
   const normalized = safeText(rawText).replaceAll("\r\n", "\n").replaceAll("\u3000", " ");
   if (!normalized) {
@@ -4256,6 +4260,140 @@ function demoRewriteText(rawText) {
   return trimmedLines.replace(/[ \t]{2,}/g, " ").trim();
 }
 
+function normalizeMessageContent(content) {
+  if (typeof content === "string") {
+    return content;
+  }
+
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => {
+        if (typeof item === "string") {
+          return item;
+        }
+        if (isPlainObject(item)) {
+          return stringOrEmpty(item.text) || stringOrEmpty(item.content) || stringOrEmpty(item.value);
+        }
+        return "";
+      })
+      .join("");
+  }
+
+  if (isPlainObject(content)) {
+    return stringOrEmpty(content.text) || stringOrEmpty(content.content) || "";
+  }
+
+  return "";
+}
+
+function getLastUserMessageText(messages) {
+  if (!Array.isArray(messages)) {
+    return "";
+  }
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!isPlainObject(message)) {
+      continue;
+    }
+    const role = safeText(message.role).toLowerCase();
+    if (role && role !== "user") {
+      continue;
+    }
+    const content = normalizeMessageContent(message.content);
+    if (safeText(content)) {
+      return content;
+    }
+  }
+
+  return "";
+}
+
+function extractSourceTextFromPrompt(promptText) {
+  const raw = stringOrEmpty(promptText);
+  if (!raw) {
+    return "";
+  }
+
+  const markers = ["原文：", "原文:", "Original:", "Original text:", "Input:", "Text:", "文本：", "文本:", "内容：", "内容:"];
+  for (const marker of markers) {
+    const idx = raw.lastIndexOf(marker);
+    if (idx === -1) {
+      continue;
+    }
+    let tail = raw.slice(idx + marker.length);
+    tail = tail.replace(/^\s*\r?\n?/, "");
+
+    const fenced = tail.match(/^```[a-zA-Z0-9_-]*\s*[\r\n]([\s\S]*?)\s*```/);
+    if (fenced) {
+      return String(fenced[1] ?? "").trimEnd();
+    }
+
+    return tail.trimEnd();
+  }
+
+  return "";
+}
+
+function replaceSome(text, from, to, limit = 1) {
+  const needle = String(from);
+  if (!needle) {
+    return { text: String(text), count: 0 };
+  }
+
+  let next = String(text);
+  let count = 0;
+  let cursor = 0;
+  while (count < limit) {
+    const idx = next.indexOf(needle, cursor);
+    if (idx === -1) {
+      break;
+    }
+    next = next.slice(0, idx) + to + next.slice(idx + needle.length);
+    cursor = idx + String(to).length;
+    count += 1;
+  }
+
+  return { text: next, count };
+}
+
+function demoMinimalEditText(rawText) {
+  let text = stringOrEmpty(rawText).replaceAll("\r\n", "\n").replaceAll("\u3000", " ");
+  if (!safeText(text)) {
+    return "";
+  }
+
+  text = text
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n");
+
+  // Collapse obviously-duplicated punctuation (common typo).
+  text = text.replace(/([，。！？；：,.!?;:])\1{1,}/g, "$1");
+
+  // A tiny set of high-confidence typo fixes for demo purposes only.
+  const rules = [
+    { from: "觉的", to: "觉得", limit: 2 },
+    { from: "自已", to: "自己", limit: 2 },
+    { from: "因该", to: "应该", limit: 2 },
+    { from: "以经", to: "已经", limit: 2 },
+    { from: "在那裡", to: "在哪里", limit: 1 },
+    { from: "那裡", to: "那里", limit: 2 }
+  ];
+
+  let edits = 0;
+  for (const rule of rules) {
+    if (edits >= 6) {
+      break;
+    }
+    const applied = replaceSome(text, rule.from, rule.to, rule.limit);
+    text = applied.text;
+    edits += applied.count;
+  }
+
+  return text.trim();
+}
+
 function pickDemoInputText(input) {
   if (!input) {
     return "";
@@ -4268,12 +4406,16 @@ function pickDemoInputText(input) {
   if (isPlainObject(input)) {
     const prioritizedKeys = [
       "text",
+      "sourceText",
+      "inputText",
       "selectionText",
       "clipboardText",
       "draft",
       "draftText",
       "content",
+      "body",
       "originalText",
+      "rawText",
       "message"
     ];
 
@@ -4304,7 +4446,23 @@ function pickDemoInputText(input) {
 
 function generateDemoTextForAiRequest(payload) {
   const inputText = pickDemoInputText(payload?.input);
-  const base = inputText || safeText(payload?.prompt);
+  const userPrompt = getLastUserMessageText(payload?.messages);
+  const prompt = stringOrEmpty(payload?.prompt);
+  const extractedFromUserPrompt = extractSourceTextFromPrompt(userPrompt);
+  const extractedFromPrompt = extractSourceTextFromPrompt(prompt);
+  const extractedSource = extractedFromUserPrompt || extractedFromPrompt;
+
+  const base = extractedSource || inputText || userPrompt || prompt;
+
+  const hintBlob = [payload?.task?.title, payload?.systemPrompt, userPrompt].map((item) => safeText(item)).join("\n");
+  const wantsMinimalEdit = /纠错|校对|错别字|最小必要|proofread|minimal|typo|grammar/i.test(hintBlob);
+  if (wantsMinimalEdit) {
+    const edited = demoMinimalEditText(base);
+    if (edited) {
+      return edited.length > 8000 ? edited.slice(0, 8000) : edited;
+    }
+  }
+
   const rewritten = demoRewriteText(base);
   if (rewritten) {
     return rewritten.length > 8000 ? rewritten.slice(0, 8000) : rewritten;
