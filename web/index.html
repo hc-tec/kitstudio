@@ -105,8 +105,8 @@
     </header>
 
     <main class="layout">
-      <section class="pane pane--left">
-        <article class="card card--overview">
+      <section id="paneLeft" class="pane pane--left">
+        <article class="card card--overview" data-left-kind="section" data-left-pinned="true" data-left-group="core">
           <div class="card-header card-header--stack">
             <div class="card-title">
               <h2>Workspace</h2>
@@ -155,7 +155,62 @@
           </div>
         </article>
 
-        <article class="card">
+        <article class="card left-shelf" data-left-kind="section" data-left-pinned="true">
+          <div class="left-shelf__row">
+            <div class="left-shelf__meta">
+              <div class="left-shelf__title">左侧面板</div>
+              <div class="muted">按主题切换，减少滚动查找。</div>
+            </div>
+            <div class="tabs" role="tablist" aria-label="左侧面板分类">
+              <button
+                id="leftGroupCore"
+                class="tab left-shelf__tab"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                data-left-kind="tab"
+                data-left-group="core"
+              >
+                核心
+              </button>
+              <button
+                id="leftGroupHost"
+                class="tab left-shelf__tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-left-kind="tab"
+                data-left-group="host"
+              >
+                输入链路
+              </button>
+              <button
+                id="leftGroupRemote"
+                class="tab left-shelf__tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-left-kind="tab"
+                data-left-group="remote"
+              >
+                Remote
+              </button>
+              <button
+                id="leftGroupAll"
+                class="tab left-shelf__tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-left-kind="tab"
+                data-left-group="all"
+              >
+                全部
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card" data-left-kind="section" data-left-group="remote">
           <details id="remoteAttachSection" class="section-block">
             <summary class="section-block__summary">
               <div>
@@ -329,7 +384,7 @@
           </details>
         </article>
 
-        <article class="card">
+        <article class="card" data-left-kind="section" data-left-group="core">
           <details id="packagesSection" class="section-block">
             <summary class="section-block__summary">
               <div>
@@ -379,7 +434,7 @@
           </details>
         </article>
 
-        <article class="card">
+        <article class="card" data-left-kind="section" data-left-group="core">
           <details id="permissionsSection" class="section-block" open>
             <summary class="section-block__summary">
               <div>
@@ -416,7 +471,7 @@
           </details>
         </article>
 
-        <article class="card">
+        <article class="card" data-left-kind="section" data-left-group="core">
           <details id="contextSection" class="section-block">
             <summary class="section-block__summary">
               <div>
@@ -451,7 +506,7 @@
           </details>
         </article>
 
-        <article class="card">
+        <article class="card" data-left-kind="section" data-left-group="host">
           <div class="card-header card-header--stack">
             <div class="card-title">
               <h2>Host Input Lab</h2>

@@ -56,6 +56,9 @@ const elements = {
   contextEditor: document.getElementById("contextEditor"),
   syncContextButton: document.getElementById("syncContextButton"),
   resetContextButton: document.getElementById("resetContextButton"),
+  paneLeft: document.getElementById("paneLeft"),
+  leftGroupTabs: [...document.querySelectorAll('[data-left-kind="tab"][data-left-group]')],
+  leftGroupSections: [...document.querySelectorAll('[data-left-kind="section"]')],
   targetInput: document.getElementById("targetInput"),
   clearTargetInputButton: document.getElementById("clearTargetInputButton"),
   workspaceSummary: document.getElementById("workspaceSummary"),
@@ -124,6 +127,7 @@ const REMOTE_ATTACH_MODE_STORAGE_KEY = "kitstudio.remoteAttach.mode";
 const REMOTE_ATTACH_TOKEN_STORAGE_KEY = "kitstudio.remoteAttach.token";
 const REMOTE_ATTACH_ORIGIN_DEVTOOLS = "kitstudio:devtools";
 const STORE_KIT_SIM_STATE_STORAGE_KEY = "kitstudio.storeKit.simState";
+const LEFT_PANE_GROUP_STORAGE_KEY = "kitstudio.leftPane.group";
 
 function nowIso() {
   return new Date().toISOString();
@@ -1927,6 +1931,7 @@ function getActiveStorage() {
 
 const state = {
   activePanel: "inspector",
+  leftPaneGroup: "core",
   channelId: null,
   kitId: null,
   surface: null,
@@ -2083,6 +2088,48 @@ function setActivePanel(panel) {
   elements.panels.forEach((node) => {
     node.hidden = node.dataset.panel !== next;
   });
+}
+
+function getLeftPaneGroupPreference() {
+  try {
+    return safeText(localStorage.getItem(LEFT_PANE_GROUP_STORAGE_KEY));
+  } catch {
+    return "";
+  }
+}
+
+function setLeftPaneGroup(group, options = {}) {
+  const wanted = safeText(group);
+  const knownGroups = new Set(elements.leftGroupTabs.map((tab) => safeText(tab.dataset.leftGroup)).filter(Boolean));
+  if (!knownGroups.size) {
+    return;
+  }
+
+  const next = knownGroups.has(wanted) ? wanted : knownGroups.has("core") ? "core" : [...knownGroups][0];
+  state.leftPaneGroup = next;
+
+  try {
+    localStorage.setItem(LEFT_PANE_GROUP_STORAGE_KEY, next);
+  } catch {
+    // ignore
+  }
+
+  elements.leftGroupTabs.forEach((tab) => {
+    const selected = safeText(tab.dataset.leftGroup) === next;
+    tab.setAttribute("aria-selected", selected ? "true" : "false");
+  });
+
+  elements.leftGroupSections.forEach((node) => {
+    const pinned = node.dataset.leftPinned === "true";
+    const nodeGroup = safeText(node.dataset.leftGroup);
+    const visible = pinned || !nodeGroup || next === "all" || nodeGroup === next;
+    node.hidden = !visible;
+  });
+
+  const scrollToTop = options.scrollToTop !== false;
+  if (scrollToTop && elements.paneLeft) {
+    elements.paneLeft.scrollTop = 0;
+  }
 }
 
 function formatTime(ms) {
@@ -6162,6 +6209,7 @@ async function bootstrap() {
 
   setStatus();
   setActivePanel(state.activePanel);
+  setLeftPaneGroup(getLeftPaneGroupPreference() || state.leftPaneGroup, { scrollToTop: false });
   elements.contextEditor.value = prettyJson(state.context);
   renderHostInputLab();
   renderWorkspaceSummary();
@@ -6173,6 +6221,10 @@ async function bootstrap() {
 
   elements.tabs.forEach((tab) => {
     tab.addEventListener("click", () => setActivePanel(tab.dataset.panel));
+  });
+
+  elements.leftGroupTabs.forEach((tab) => {
+    tab.addEventListener("click", () => setLeftPaneGroup(tab.dataset.leftGroup));
   });
 
   elements.openKitButton.addEventListener("click", () => openKit(elements.kitSelect.value));
