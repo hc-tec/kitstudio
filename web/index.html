@@ -988,7 +988,7 @@
                 class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
                 disabled
               >
-                保存最近结果
+                保存为 Replay
               </button>
               <button
                 id="aiMockDeleteSelectedButton"
@@ -1015,10 +1015,107 @@
               <input id="aiMockImportFile" type="file" accept="application/json" hidden />
             </div>
             <div id="aiMockModeHint" class="hint">-</div>
+            <details class="ai-provider" open>
+              <summary>Real AI</summary>
+              <div class="row row--tight flex-wrap">
+                <label class="inline">
+                  <span class="muted">Provider</span>
+                  <select
+                    id="aiProviderKindSelect"
+                    class="h-8 w-auto rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-label="AI provider kind"
+                  >
+                    <option value="openai-compatible">openai-compatible</option>
+                  </select>
+                </label>
+                <label class="inline filter">
+                  <span class="muted">Base URL</span>
+                  <input
+                    id="aiProviderBaseUrlInput"
+                    class="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    type="text"
+                    placeholder="https://api.openai.com/v1"
+                    aria-label="AI provider base URL"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="inline">
+                  <span class="muted">Model</span>
+                  <input
+                    id="aiProviderModelInput"
+                    class="flex h-8 min-w-[180px] rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    type="text"
+                    placeholder="gpt-4.1-mini"
+                    aria-label="AI provider model"
+                    spellcheck="false"
+                  />
+                </label>
+              </div>
+              <div class="row row--tight flex-wrap">
+                <label class="inline filter">
+                  <span class="muted">API Key</span>
+                  <input
+                    id="aiProviderApiKeyInput"
+                    class="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    type="password"
+                    placeholder="sk-..."
+                    aria-label="AI provider API key"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="inline">
+                  <span class="muted">Timeout</span>
+                  <input
+                    id="aiProviderTimeoutInput"
+                    class="h-8 w-24 rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    type="number"
+                    min="1000"
+                    step="1000"
+                    aria-label="AI provider timeout milliseconds"
+                  />
+                </label>
+                <button
+                  id="aiProviderSaveButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                >
+                  保存配置
+                </button>
+                <button
+                  id="aiProviderResetButton"
+                  type="button"
+                  class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                >
+                  清空
+                </button>
+              </div>
+              <div id="aiProviderStatus" class="hint">-</div>
+            </details>
             <div class="ai-mock">
               <div class="ai-mock-list" id="aiMockList" role="listbox" aria-label="AI recordings"></div>
               <div class="ai-mock-details">
                 <div class="row row--tight flex-wrap">
+                  <label class="inline filter">
+                    <span class="muted">Name</span>
+                    <input
+                      id="aiMockRecordNameInput"
+                      class="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      type="text"
+                      placeholder="record name"
+                      aria-label="Replay record name"
+                      spellcheck="false"
+                      disabled
+                    />
+                  </label>
+                  <label class="inline inline--checkbox">
+                    <input
+                      id="aiMockRecordEnabledCheckbox"
+                      class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      type="checkbox"
+                      disabled
+                    />
+                    <span class="muted">Enabled</span>
+                  </label>
                   <button
                     id="aiMockSaveEditButton"
                     type="button"
@@ -1038,6 +1135,31 @@
                   <div class="flex-1"></div>
                   <div id="aiMockStatus" class="hint mono">-</div>
                 </div>
+                <textarea
+                  id="aiMockRecordNoteInput"
+                  class="flex min-h-[64px] w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+                  placeholder="备注 / 场景说明"
+                  spellcheck="false"
+                  disabled
+                ></textarea>
+                <div id="aiMockRecordMatch" class="hint mono">-</div>
+                <details class="ai-mock-debug">
+                  <summary>Request / Response</summary>
+                  <div class="ai-mock-debug-grid">
+                    <textarea
+                      id="aiMockRequestViewer"
+                      class="flex min-h-[140px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+                      readonly
+                      spellcheck="false"
+                    ></textarea>
+                    <textarea
+                      id="aiMockResponseViewer"
+                      class="flex min-h-[140px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 resize-y"
+                      readonly
+                      spellcheck="false"
+                    ></textarea>
+                  </div>
+                </details>
                 <textarea
                   id="aiMockEditor"
                   class="flex min-h-0 w-full flex-1 rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-none"

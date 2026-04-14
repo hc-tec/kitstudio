@@ -33,8 +33,8 @@
     - 当 `task.title/systemPrompt/prompt` 包含“纠错/最小必要/校对”等关键词时，返回更保守的 minimal-edit demo（避免被纠错类 kit 的边界守卫判定为改写）。
   - DevTools `AI` 面板支持 `demo / replay / real`：
     - `demo`：继续使用本地 demo 生成。
-    - `replay`：按 `response.type + route.kind + task.title + systemPrompt + source text` 计算请求签名并命中本地 recording。
-    - `real`：本地不再响应 `ai.request`，等待 Remote Attach 远端宿主回包；推荐配合 `bridge`，这样只有 AI 请求走远端，普通请求仍由本地 Host Simulator 处理。
+    - `replay`：按显式 match 命中本地 replay record。当前 match 至少包含 `kitId + requestType + taskTitle + responseType + route.kind + contentSignature`，并在 UI 中可见。
+    - `real`：通过本地 `POST /api/ai/request` 调用最小 `openai-compatible` provider；请求完成后可保存为 replay record，并可继续编辑 `output.text / output.json`、名称、备注、启用状态。
   - 该能力只接管 `ai.request`，不接管普通 `network.fetch/files/tasks/...` 请求。
 - `ai.agent.list/run` → `ai.agent.list.result` / `ai.agent.run.result`（本地 stub）
 - `panel.state.update` → `panel.state.ack`
@@ -48,6 +48,7 @@
 ## Server APIs（本地代理）
 
 - `GET /api/kits`：列出可用 kits 与挂载路径
+- `POST /api/ai/request`：执行真实 `ai.request`（当前支持最小 `openai-compatible` provider）
 - `POST /api/network/fetch`：执行 `network.fetch`（绕过浏览器 CORS，返回 `network.fetch.result` payload）
 - `GET /api/files`：列出 FileStore 条目
 - `POST /api/files`：上传文件到 FileStore（用于 `files.pick`/`bodyRef`）

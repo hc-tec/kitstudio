@@ -548,6 +548,381 @@ function clampNumber(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+function normalizeAiProviderConfig(input) {
+  const kind = safeText(input?.kind) || "openai-compatible";
+  const baseUrl = safeText(input?.baseUrl).replace(/\/+$/, "");
+  const apiKey = typeof input?.apiKey === "string" ? input.apiKey.trim() : "";
+  const model = safeText(input?.model);
+  const timeoutMs = clampNumber(Number(input?.timeoutMs) || 60000, 1000, 300000);
+  return {
+    kind: kind === "openai-compatible" ? kind : "openai-compatible",
+    baseUrl,
+    apiKey,
+    model,
+    timeoutMs
+  };
+}
+
+function normalizeAiProviderDescriptor(provider) {
+  const normalized = normalizeAiProviderConfig(provider);
+  return {
+    kind: normalized.kind,
+    baseUrl: normalized.baseUrl,
+    model: normalized.model
+  };
+}
+
+function buildOpenAiCompatibleChatUrl(baseUrl) {
+  const normalized = safeText(baseUrl).replace(/\/+$/, "");
+  if (!normalized) {
+    return "";
+  }
+  if (/\/chat\/completions$/i.test(normalized)) {
+    return normalized;
+  }
+  return `${normalized}/chat/completions`;
+}
+
+function normalizeAiMessageContent(content) {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") {
+          return part;
+        }
+        if (isPlainObject(part)) {
+          if (typeof part.text === "string") {
+            return part.text;
+          }
+          if (typeof part.content === "string") {
+            return part.content;
+          }
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("");
+  }
+  if (isPlainObject(content)) {
+    return typeof content.text === "string" ? content.text : typeof content.content === "string" ? content.content : "";
+  }
+  return "";
+}
+
+function collectAiStringValues(value, out, depth = 2, limit = 80) {
+  if (!Array.isArray(out) || out.length >= limit || depth < 0 || value == null) {
+    return;
+  }
+  if (typeof value === "string") {
+    const text = safeText(value);
+    if (text) {
+      out.push(text);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectAiStringValues(item, out, depth - 1, limit));
+    return;
+  }
+  if (isPlainObject(value)) {
+    Object.values(value).forEach((item) => collectAiStringValues(item, out, depth - 1, limit));
+  }
+}
+
+function pickAiRequestInputText(input) {
+  if (!input) {
+    return "";
+  }
+  if (typeof input === "string") {
+    return safeText(input);
+  }
+  if (isPlainObject(input)) {
+    const prioritizedKeys = [
+      "text",
+      "sourceText",
+      "inputText",
+      "selectionText",
+      "clipboardText",
+      "draft",
+      "draftText",
+      "content",
+      "body",
+      "originalText",
+      "rawText",
+      "message"
+    ];
+    for (const key of prioritizedKeys) {
+      const candidate = safeText(input[key]);
+      if (candidate) {
+        return candidate;
+      }
+    }
+  }
+  const collected = [];
+  collectAiStringValues(input, collected);
+  return collected.sort((a, b) => b.length - a.length)[0] || "";
+}
+
+function buildMessagesFromAiRequestEnvelope(envelope) {
+  const payload = isPlainObject(envelope?.payload) ? envelope.payload : {};
+  const messages = [];
+  const systemPrompt = safeText(payload?.systemPrompt);
+  if (systemPrompt) {
+    messages.push({ role: "system", content: systemPrompt });
+  }
+
+  if (Array.isArray(payload?.messages)) {
+    payload.messages.forEach((message) => {
+      if (!isPlainObject(message)) {
+        return;
+      }
+      const role = safeText(message.role) || "user";
+      const content = normalizeAiMessageContent(message.content);
+      if (!safeText(content)) {
+        return;
+      }
+      messages.push({ role, content });
+    });
+  }
+
+  if (!messages.length || (messages.length === 1 && messages[0].role === "system")) {
+    const prompt = safeText(payload?.prompt);
+    const inputText = pickAiRequestInputText(payload?.input);
+    const fallbackText = prompt || inputText || safeText(payload?.task?.title) || "Continue.";
+    messages.push({ role: "user", content: fallbackText });
+  }
+
+  if (safeText(payload?.response?.type).toLowerCase() === "json") {
+    const jsonInstruction = "Return a valid JSON object only.";
+    if (messages[0]?.role === "system") {
+      messages[0] = {
+        ...messages[0],
+        content: `${messages[0].content}\n\n${jsonInstruction}`.trim()
+      };
+    } else {
+      messages.unshift({ role: "system", content: jsonInstruction });
+    }
+  }
+
+  return messages;
+}
+
+function extractTextFromProviderChoice(choice) {
+  if (!isPlainObject(choice)) {
+    return "";
+  }
+  if (typeof choice.text === "string") {
+    return choice.text;
+  }
+  if (isPlainObject(choice.message)) {
+    return normalizeAiMessageContent(choice.message.content);
+  }
+  return "";
+}
+
+function parseJsonFromText(text) {
+  const raw = typeof text === "string" ? text.trim() : "";
+  if (!raw) {
+    return null;
+  }
+  const direct = safeJsonParse(raw, null);
+  if (direct && typeof direct === "object") {
+    return direct;
+  }
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenced) {
+    const parsed = safeJsonParse(String(fenced[1] || "").trim(), null);
+    if (parsed && typeof parsed === "object") {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+async function performAiProviderRequest({ provider, envelope }) {
+  const normalizedProvider = normalizeAiProviderConfig(provider);
+  if (!normalizedProvider.baseUrl || !normalizedProvider.apiKey || !normalizedProvider.model) {
+    return {
+      ok: false,
+      error: {
+        code: "ai_provider_not_configured",
+        message: "provider requires baseUrl, apiKey, and model.",
+        retryable: false
+      }
+    };
+  }
+
+  const payload = isPlainObject(envelope?.payload) ? envelope.payload : {};
+  const wantsJson = safeText(payload?.response?.type).toLowerCase() === "json";
+  const requestUrl = buildOpenAiCompatibleChatUrl(normalizedProvider.baseUrl);
+  if (!requestUrl) {
+    return {
+      ok: false,
+      error: {
+        code: "ai_provider_invalid_base_url",
+        message: "provider baseUrl is invalid.",
+        retryable: false
+      }
+    };
+  }
+
+  const requestBody = {
+    model: normalizedProvider.model,
+    messages: buildMessagesFromAiRequestEnvelope(envelope)
+  };
+  if (wantsJson) {
+    requestBody.response_format = { type: "json_object" };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), normalizedProvider.timeoutMs);
+  try {
+    const response = await fetch(requestUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${normalizedProvider.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(requestBody),
+      signal: controller.signal
+    });
+
+    const responseText = await response.text();
+    const parsedBody = safeJsonParse(responseText, null);
+    const headers = {};
+    response.headers.forEach((value, name) => {
+      headers[name] = value;
+    });
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: {
+          code: "ai_provider_http_error",
+          message: `provider returned ${response.status} ${response.statusText}`,
+          retryable: response.status >= 500,
+          details: {
+            status: response.status,
+            statusText: response.statusText,
+            body: parsedBody || responseText.slice(0, 4000)
+          }
+        },
+        providerRequest: {
+          url: requestUrl,
+          body: requestBody
+        },
+        providerResponse: {
+          ok: response.ok,
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+          body: parsedBody || responseText
+        }
+      };
+    }
+
+    if (!isPlainObject(parsedBody)) {
+      return {
+        ok: false,
+        error: {
+          code: "ai_provider_invalid_response",
+          message: "provider returned non-JSON response.",
+          retryable: false,
+          details: {
+            body: responseText.slice(0, 4000)
+          }
+        },
+        providerRequest: {
+          url: requestUrl,
+          body: requestBody
+        },
+        providerResponse: {
+          ok: response.ok,
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+          body: responseText
+        }
+      };
+    }
+
+    const choice = Array.isArray(parsedBody.choices) ? parsedBody.choices[0] : null;
+    const text = extractTextFromProviderChoice(choice);
+    let output = null;
+
+    if (wantsJson) {
+      const json =
+        (isPlainObject(choice?.message) && isPlainObject(choice.message.parsed) ? choice.message.parsed : null) || parseJsonFromText(text);
+      if (!json) {
+        return {
+          ok: false,
+          error: {
+            code: "ai_provider_invalid_json_output",
+            message: "provider did not return valid JSON output.",
+            retryable: false,
+            details: {
+              text: text.slice(0, 4000)
+            }
+          },
+          providerRequest: {
+            url: requestUrl,
+            body: requestBody
+          },
+          providerResponse: {
+            ok: response.ok,
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+            body: parsedBody
+          }
+        };
+      }
+      output = { type: "json", json };
+    } else {
+      output = { type: "text", text: text || "" };
+    }
+
+    return {
+      ok: true,
+      output,
+      provider: normalizeAiProviderDescriptor(normalizedProvider),
+      providerRequest: {
+        url: requestUrl,
+        body: requestBody
+      },
+      providerResponse: {
+        ok: response.ok,
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+        body: parsedBody
+      }
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: error?.name === "AbortError" ? "ai_provider_timeout" : "ai_provider_request_failed",
+        message:
+          error?.name === "AbortError"
+            ? `provider timed out after ${normalizedProvider.timeoutMs} ms.`
+            : `provider request failed: ${String(error?.message || error)}`,
+        retryable: true
+      },
+      providerRequest: {
+        url: requestUrl,
+        body: requestBody
+      },
+      providerResponse: null
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function randomBase32(length) {
   const count = clampNumber(Number(length) || 0, 1, 64);
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -1743,6 +2118,61 @@ const server = http.createServer(async (req, res) => {
         ok: false,
         error: {
           code: "network_fetch_invalid_request",
+          message: String(error?.message || error || "invalid request"),
+          retryable: false
+        }
+      });
+    }
+  }
+
+  if (pathname === "/api/ai/request" && req.method === "POST") {
+    if (!isCapabilityAllowed(config, "ai.request")) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: {
+          code: "capability_forbidden",
+          message: "ai.request is disabled by server config.",
+          retryable: false
+        }
+      });
+    }
+    try {
+      const body = await readJsonBody(req, { maxBytes: 2 * 1024 * 1024 });
+      const provider = normalizeAiProviderConfig(body?.provider);
+      const envelope = isPlainObject(body?.envelope) ? body.envelope : null;
+      if (!envelope) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: {
+            code: "ai_request_invalid_payload",
+            message: "body.envelope is required.",
+            retryable: false
+          }
+        });
+      }
+
+      const result = await performAiProviderRequest({ provider, envelope });
+      if (!result.ok) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: result.error,
+          providerRequest: result.providerRequest || null,
+          providerResponse: result.providerResponse || null
+        });
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        output: result.output,
+        provider: result.provider,
+        providerRequest: result.providerRequest,
+        providerResponse: result.providerResponse
+      });
+    } catch (error) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: {
+          code: "ai_request_invalid_request",
           message: String(error?.message || error || "invalid request"),
           retryable: false
         }

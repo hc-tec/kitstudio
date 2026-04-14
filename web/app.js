@@ -120,7 +120,21 @@ const elements = {
   aiMockImportButton: document.getElementById("aiMockImportButton"),
   aiMockImportFile: document.getElementById("aiMockImportFile"),
   aiMockModeHint: document.getElementById("aiMockModeHint"),
+  aiProviderKindSelect: document.getElementById("aiProviderKindSelect"),
+  aiProviderBaseUrlInput: document.getElementById("aiProviderBaseUrlInput"),
+  aiProviderApiKeyInput: document.getElementById("aiProviderApiKeyInput"),
+  aiProviderModelInput: document.getElementById("aiProviderModelInput"),
+  aiProviderTimeoutInput: document.getElementById("aiProviderTimeoutInput"),
+  aiProviderSaveButton: document.getElementById("aiProviderSaveButton"),
+  aiProviderResetButton: document.getElementById("aiProviderResetButton"),
+  aiProviderStatus: document.getElementById("aiProviderStatus"),
   aiMockList: document.getElementById("aiMockList"),
+  aiMockRecordNameInput: document.getElementById("aiMockRecordNameInput"),
+  aiMockRecordEnabledCheckbox: document.getElementById("aiMockRecordEnabledCheckbox"),
+  aiMockRecordNoteInput: document.getElementById("aiMockRecordNoteInput"),
+  aiMockRecordMatch: document.getElementById("aiMockRecordMatch"),
+  aiMockRequestViewer: document.getElementById("aiMockRequestViewer"),
+  aiMockResponseViewer: document.getElementById("aiMockResponseViewer"),
   aiMockSaveEditButton: document.getElementById("aiMockSaveEditButton"),
   aiMockResetEditButton: document.getElementById("aiMockResetEditButton"),
   aiMockStatus: document.getElementById("aiMockStatus"),
@@ -148,10 +162,12 @@ const STORE_KIT_SIM_STATE_STORAGE_KEY = "kitstudio.storeKit.simState";
 const LEFT_PANE_GROUP_STORAGE_KEY = "kitstudio.leftPane.group";
 const AI_MOCK_MODE_STORAGE_KEY = "kitstudio.aiMock.mode";
 const AI_MOCK_RECORDS_STORAGE_KEY = "kitstudio.aiMock.records";
+const AI_PROVIDER_CONFIG_STORAGE_KEY = "kitstudio.aiProvider.config";
 const AI_MOCK_EXPORT_KIND = "kitstudio.ai-mock";
 const AI_MOCK_EXPORT_VERSION = 1;
 const MAX_AI_MOCK_RECORDS = 50;
 const TOOL_PANELS = new Set(["network", "files", "tasks"]);
+const AI_REPLAY_MATCH_FIELDS = ["kitId", "requestType", "taskTitle", "responseType", "routeKind", "contentSignature"];
 
 function nowIso() {
   return new Date().toISOString();
@@ -761,6 +777,77 @@ function normalizeAiMockMode(value) {
   return null;
 }
 
+function defaultAiProviderConfig() {
+  return {
+    kind: "openai-compatible",
+    baseUrl: "https://api.openai.com/v1",
+    apiKey: "",
+    model: "",
+    timeoutMs: 60000
+  };
+}
+
+function normalizeAiProviderConfig(config) {
+  const fallback = defaultAiProviderConfig();
+  if (!isPlainObject(config)) {
+    return fallback;
+  }
+
+  const kind = safeText(config.kind) || fallback.kind;
+  const baseUrl = safeText(config.baseUrl).replace(/\/+$/, "") || fallback.baseUrl;
+  const apiKey = typeof config.apiKey === "string" ? config.apiKey.trim() : "";
+  const model = safeText(config.model);
+  const timeoutMs = clampInt(config.timeoutMs, 1000, 300000, fallback.timeoutMs);
+
+  return {
+    kind: kind === "openai-compatible" ? kind : fallback.kind,
+    baseUrl,
+    apiKey,
+    model,
+    timeoutMs
+  };
+}
+
+function getAiProviderConfigPreference() {
+  try {
+    const raw = localStorage.getItem(AI_PROVIDER_CONFIG_STORAGE_KEY);
+    return normalizeAiProviderConfig(safeJsonParse(raw, null));
+  } catch {
+    return defaultAiProviderConfig();
+  }
+}
+
+function persistAiProviderConfig(config) {
+  const normalized = normalizeAiProviderConfig(config);
+  try {
+    localStorage.setItem(AI_PROVIDER_CONFIG_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // ignore
+  }
+}
+
+function isAiProviderConfigured(config) {
+  const normalized = normalizeAiProviderConfig(config);
+  return Boolean(normalized.baseUrl && normalized.apiKey && normalized.model);
+}
+
+function normalizeAiProviderDescriptor(provider) {
+  if (!isPlainObject(provider)) {
+    return null;
+  }
+
+  const kind = safeText(provider.kind);
+  if (!kind) {
+    return null;
+  }
+
+  return {
+    kind,
+    baseUrl: safeText(provider.baseUrl),
+    model: safeText(provider.model)
+  };
+}
+
 function getAiMockModePreference() {
   try {
     return normalizeAiMockMode(localStorage.getItem(AI_MOCK_MODE_STORAGE_KEY)) || "demo";
@@ -796,28 +883,93 @@ function normalizeAiMockOutput(output) {
   return null;
 }
 
+function buildAiReplayKey(match) {
+  const payload = [
+    safeText(match?.kitId) || "unknown-kit",
+    safeText(match?.requestType) || "ai.request",
+    safeText(match?.taskTitle),
+    safeText(match?.responseType) || "json",
+    safeText(match?.routeKind),
+    safeText(match?.contentSignature)
+  ].join("\n");
+  return `ai-mock:v3:${fnv1aHashHex(payload)}`;
+}
+
+function normalizeAiReplayMatch(match, record = null) {
+  const fallbackRequestType = safeText(record?.requestType) || "ai.request";
+  const fallbackResponseType = safeText(record?.responseType) || "json";
+  return {
+    kitId: safeText(match?.kitId) || safeText(record?.kitId),
+    requestType: safeText(match?.requestType) || fallbackRequestType,
+    taskTitle: safeText(match?.taskTitle) || safeText(record?.taskTitle),
+    responseType: safeText(match?.responseType) || fallbackResponseType,
+    routeKind: safeText(match?.routeKind) || safeText(record?.routeKind),
+    contentSignature: safeText(match?.contentSignature) || safeText(record?.contentSignature),
+    contentPreview:
+      typeof match?.contentPreview === "string"
+        ? match.contentPreview
+        : typeof record?.contentPreview === "string"
+          ? record.contentPreview
+          : ""
+  };
+}
+
 function normalizeAiMockRecord(record) {
   if (!isPlainObject(record)) {
     return null;
   }
 
-  const key = safeText(record.key);
-  const output = normalizeAiMockOutput(record.output);
-  if (!key || !output) {
+  const match = normalizeAiReplayMatch(record.match, record);
+  const output =
+    normalizeAiMockOutput(record.output) ||
+    normalizeAiMockOutput(record?.responsePayload?.output) ||
+    normalizeAiMockOutput(record?.response?.output);
+  if (!output) {
     return null;
   }
 
+  const key = safeText(record.key) || buildAiReplayKey(match);
   const createdAtEpochMs = Number.isFinite(record.createdAtEpochMs) ? record.createdAtEpochMs : Date.now();
   const updatedAtEpochMs = Number.isFinite(record.updatedAtEpochMs) ? record.updatedAtEpochMs : null;
+  const requestPayload = isPlainObject(record.requestPayload)
+    ? cloneJson(record.requestPayload)
+    : isPlainObject(record.request)
+      ? cloneJson(record.request)
+      : null;
+  const responsePayload = isPlainObject(record.responsePayload)
+    ? cloneJson(record.responsePayload)
+    : isPlainObject(record.response)
+      ? cloneJson(record.response)
+      : { status: "succeeded", output: cloneJson(output) };
+  const basePreview = safeText(record.basePreview) || safeText(match.contentPreview) || safeText(match.taskTitle);
+  const name = safeText(record.name) || safeText(match.taskTitle) || "replay-record";
+  const note = typeof record.note === "string" ? record.note : "";
+  const enabled = record.enabled !== false;
+  const provider = normalizeAiProviderDescriptor(record.provider);
+  const providerRequest = isPlainObject(record.providerRequest) ? cloneJson(record.providerRequest) : null;
+  const providerResponse = isPlainObject(record.providerResponse) ? cloneJson(record.providerResponse) : null;
+  const source = safeText(record.source) || (provider ? "real" : "demo");
 
   return {
     id: safeText(record.id) || nextId("ai-mock"),
     key,
-    taskTitle: safeText(record.taskTitle),
-    responseType: safeText(record.responseType),
-    basePreview: safeText(record.basePreview),
+    name,
+    note,
+    enabled,
+    source,
+    kitId: match.kitId,
+    requestType: match.requestType,
+    taskTitle: match.taskTitle,
+    responseType: match.responseType,
+    basePreview,
     createdAtEpochMs,
     ...(updatedAtEpochMs ? { updatedAtEpochMs } : null),
+    provider,
+    match,
+    requestPayload,
+    responsePayload,
+    providerRequest,
+    providerResponse,
     output
   };
 }
@@ -2152,11 +2304,13 @@ const state = {
   },
   aiMock: {
     mode: "demo",
+    providerConfig: defaultAiProviderConfig(),
     records: [],
     selectedId: null,
     editorDirty: false,
     editorError: null,
-    lastStatus: "-"
+    lastStatus: "-",
+    lastCapture: null
   },
   pending: {
     filePick: null
@@ -4427,39 +4581,75 @@ function fnv1aHashHex(value) {
   return hash.toString(16).padStart(8, "0");
 }
 
-function buildAiMockMatchInfo(payload) {
+function buildAiMockMatchInfo(requestEnvelope) {
+  const envelope = isPlainObject(requestEnvelope) ? requestEnvelope : { type: "ai.request", payload: {} };
+  const payload = isPlainObject(envelope?.payload) ? envelope.payload : {};
   const responseType = safeText(payload?.response?.type).toLowerCase() || "json";
   const routeKind = safeText(payload?.route?.kind).toLowerCase();
   const taskTitle = safeText(payload?.task?.title);
   const systemPrompt = safeText(payload?.systemPrompt);
   const userPrompt = getLastUserMessageText(payload?.messages);
   const prompt = stringOrEmpty(payload?.prompt);
-
-  const extractedFromUserPrompt = extractSourceTextFromPrompt(userPrompt);
-  const extractedFromPrompt = extractSourceTextFromPrompt(prompt);
-  const extractedSource = extractedFromUserPrompt || extractedFromPrompt;
-
+  const extractedSource = extractSourceTextFromPrompt(userPrompt) || extractSourceTextFromPrompt(prompt);
   const inputText = pickDemoInputText(payload?.input);
   const base = extractedSource || inputText || userPrompt || prompt;
   const normalizedBase = safeText(base).replaceAll("\r\n", "\n");
-  const basePreview = normalizedBase.length > 200 ? `${normalizedBase.slice(0, 200)}...` : normalizedBase;
-
-  const signatureInput = [
-    `responseType=${responseType}`,
-    routeKind ? `routeKind=${routeKind}` : "",
-    taskTitle ? `taskTitle=${taskTitle}` : "",
-    systemPrompt ? `systemPrompt=${systemPrompt.slice(0, 400)}` : "",
-    normalizedBase ? `base=${normalizedBase.slice(0, 2000)}` : ""
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const basePreview = normalizedBase.length > 180 ? `${normalizedBase.slice(0, 180)}...` : normalizedBase;
+  const contentSignature = fnv1aHashHex([systemPrompt.slice(0, 1000), normalizedBase.slice(0, 4000)].join("\n---\n"));
+  const match = normalizeAiReplayMatch({
+    kitId: safeText(envelope?.kitId) || safeText(state.kitId) || "unknown-kit",
+    requestType: safeText(envelope?.type) || "ai.request",
+    taskTitle,
+    responseType,
+    routeKind,
+    contentSignature,
+    contentPreview: basePreview
+  });
 
   return {
-    key: `ai-mock:v1:${fnv1aHashHex(signatureInput)}`,
+    key: buildAiReplayKey(match),
+    match,
     responseType,
     taskTitle,
     basePreview
   };
+}
+
+function buildAiMockCapture({
+  source,
+  requestEnvelope,
+  responseEnvelope,
+  provider = null,
+  providerRequest = null,
+  providerResponse = null
+} = {}) {
+  if (!isPlainObject(requestEnvelope) || !isPlainObject(responseEnvelope)) {
+    return null;
+  }
+  const requestPayload = isPlainObject(requestEnvelope.payload) ? cloneJson(requestEnvelope.payload) : {};
+  const responsePayload = isPlainObject(responseEnvelope.payload) ? cloneJson(responseEnvelope.payload) : {};
+  const output = normalizeAiMockOutput(responsePayload?.output);
+  if (!output) {
+    return null;
+  }
+
+  return {
+    source: safeText(source) || "demo",
+    capturedAtEpochMs: Date.now(),
+    requestEnvelope: cloneJson(requestEnvelope),
+    responseEnvelope: cloneJson(responseEnvelope),
+    requestPayload,
+    responsePayload,
+    output,
+    provider: normalizeAiProviderDescriptor(provider),
+    providerRequest: isPlainObject(providerRequest) ? cloneJson(providerRequest) : null,
+    providerResponse: isPlainObject(providerResponse) ? cloneJson(providerResponse) : null
+  };
+}
+
+function setAiMockLastCapture(capture) {
+  state.aiMock.lastCapture = capture || null;
+  updateAiMockSaveLastAvailability();
 }
 
 function findLatestAiRequestResponsePair() {
@@ -4494,6 +4684,21 @@ function findLatestAiRequestResponsePair() {
   return null;
 }
 
+function getCurrentAiMockCapture() {
+  if (state.aiMock.lastCapture && isPlainObject(state.aiMock.lastCapture)) {
+    return state.aiMock.lastCapture;
+  }
+  const pair = findLatestAiRequestResponsePair();
+  if (!pair) {
+    return null;
+  }
+  return buildAiMockCapture({
+    source: safeText(pair.responseRecord?.origin).replace(/^ai:/, "") || "log",
+    requestEnvelope: pair.requestRecord?.envelope,
+    responseEnvelope: pair.responseRecord?.envelope
+  });
+}
+
 function getSelectedAiMockRecord() {
   const selectedId = safeText(state.aiMock.selectedId);
   if (!selectedId) {
@@ -4515,6 +4720,53 @@ function updateAiMockStatusLine() {
   elements.aiMockStatus.textContent = editorError ? `editor: ${editorError}` : safeText(state.aiMock.lastStatus) || "-";
 }
 
+function formatAiProviderConfigLabel(config) {
+  const normalized = normalizeAiProviderConfig(config);
+  return [normalized.kind, normalized.baseUrl, normalized.model].filter(Boolean).join(" · ");
+}
+
+function populateAiProviderInputs(config = state.aiMock.providerConfig) {
+  const normalized = normalizeAiProviderConfig(config);
+  if (elements.aiProviderKindSelect) {
+    elements.aiProviderKindSelect.value = normalized.kind;
+  }
+  if (elements.aiProviderBaseUrlInput) {
+    elements.aiProviderBaseUrlInput.value = normalized.baseUrl;
+  }
+  if (elements.aiProviderApiKeyInput) {
+    elements.aiProviderApiKeyInput.value = normalized.apiKey;
+  }
+  if (elements.aiProviderModelInput) {
+    elements.aiProviderModelInput.value = normalized.model;
+  }
+  if (elements.aiProviderTimeoutInput) {
+    elements.aiProviderTimeoutInput.value = String(normalized.timeoutMs);
+  }
+}
+
+function readAiProviderInputs() {
+  return normalizeAiProviderConfig({
+    kind: elements.aiProviderKindSelect?.value,
+    baseUrl: elements.aiProviderBaseUrlInput?.value,
+    apiKey: elements.aiProviderApiKeyInput?.value,
+    model: elements.aiProviderModelInput?.value,
+    timeoutMs: Number.parseInt(elements.aiProviderTimeoutInput?.value || "", 10)
+  });
+}
+
+function updateAiProviderStatus() {
+  if (!elements.aiProviderStatus) {
+    return;
+  }
+  const config = normalizeAiProviderConfig(state.aiMock.providerConfig);
+  if (isAiProviderConfigured(config)) {
+    elements.aiProviderStatus.textContent =
+      `已配置：${formatAiProviderConfigLabel(config)} · timeout=${config.timeoutMs}ms · 仅保存在当前浏览器。`;
+    return;
+  }
+  elements.aiProviderStatus.textContent = "未完成配置：需要 Base URL、API Key、Model。配置仅保存在当前浏览器。";
+}
+
 function updateAiMockModeHint() {
   if (!elements.aiMockModeHint) {
     return;
@@ -4524,25 +4776,27 @@ function updateAiMockModeHint() {
   const count = Array.isArray(state.aiMock.records) ? state.aiMock.records.length : 0;
 
   if (mode === "demo") {
-    elements.aiMockModeHint.textContent = `demo：本地返回 demo 结果（${count} recordings）。`;
+    elements.aiMockModeHint.textContent = `demo：仅接管 ai.request，本地生成 demo 结果（${count} records）。`;
     return;
   }
 
   if (mode === "replay") {
-    elements.aiMockModeHint.textContent = `replay：命中 recording 才会返回；未命中会返回 bridge.error（${count} recordings）。`;
+    elements.aiMockModeHint.textContent = `replay：仅接管 ai.request，按显式 match 命中 replay record；未命中会直接报错（${count} records）。`;
     return;
   }
 
-  const remoteMode = normalizeRemoteAttachMode(state.remoteAttach?.mode) || "observe";
-  const connected = state.remoteAttach?.connected === true;
-  const bridgeOn = remoteMode === "bridge" || remoteMode === "remote-host";
-  const readiness = connected && bridgeOn ? "ready" : "not-ready";
+  const config = normalizeAiProviderConfig(state.aiMock.providerConfig);
+  if (!isAiProviderConfigured(config)) {
+    elements.aiMockModeHint.textContent = "real：未配置真实 provider；ai.request 会直接报错，不会回退 demo。";
+    return;
+  }
   elements.aiMockModeHint.textContent =
-    `real：不走本地 mock，等待远端宿主回包（Remote Attach mode=bridge/remote-host + connected）。当前=${readiness}。`;
+    `real：仅接管 ai.request，通过 /api/ai/request 调用真实 provider（${formatAiProviderConfigLabel(config)}）。成功后可保存为 replay。`;
 }
 
 function updateAiMockEditorButtons() {
-  const selected = Boolean(getSelectedAiMockRecord());
+  const record = getSelectedAiMockRecord();
+  const selected = Boolean(record);
   const dirty = state.aiMock.editorDirty === true;
   const hasError = Boolean(safeText(state.aiMock.editorError));
 
@@ -4556,6 +4810,7 @@ function updateAiMockEditorButtons() {
     elements.aiMockResetEditButton.disabled = !selected || !dirty;
   }
 
+  updateAiMockFormEnabled(record);
   updateAiMockStatusLine();
 }
 
@@ -4563,14 +4818,13 @@ function updateAiMockSaveLastAvailability() {
   if (!elements.aiMockSaveLastButton) {
     return;
   }
-  const pair = findLatestAiRequestResponsePair();
-  elements.aiMockSaveLastButton.disabled = !pair;
+  elements.aiMockSaveLastButton.disabled = !getCurrentAiMockCapture();
 }
 
 function selectAiMockRecord(recordId, { allowDiscard = true } = {}) {
   const wanted = safeText(recordId);
   if (allowDiscard && state.aiMock.editorDirty === true) {
-    const ok = confirm("当前 recording 有未保存修改，切换会丢失。是否继续？");
+    const ok = confirm("当前 replay record 有未保存修改，切换会丢失。是否继续？");
     if (!ok) {
       return;
     }
@@ -4579,14 +4833,112 @@ function selectAiMockRecord(recordId, { allowDiscard = true } = {}) {
   state.aiMock.selectedId = wanted || null;
   state.aiMock.editorDirty = false;
   state.aiMock.editorError = null;
-
-  const record = getSelectedAiMockRecord();
-  if (elements.aiMockEditor) {
-    elements.aiMockEditor.value = record ? prettyJson(record.output) : "";
-  }
-
+  syncSelectedAiMockRecordToUi();
   renderAiMockList();
   updateAiMockEditorButtons();
+}
+
+function updateAiMockFormEnabled(record) {
+  const enabled = Boolean(record);
+  if (elements.aiMockRecordNameInput) {
+    elements.aiMockRecordNameInput.disabled = !enabled;
+  }
+  if (elements.aiMockRecordEnabledCheckbox) {
+    elements.aiMockRecordEnabledCheckbox.disabled = !enabled;
+  }
+  if (elements.aiMockRecordNoteInput) {
+    elements.aiMockRecordNoteInput.disabled = !enabled;
+  }
+  if (elements.aiMockEditor) {
+    elements.aiMockEditor.disabled = !enabled;
+  }
+}
+
+function formatAiReplayMatchText(match, { withPreview = true } = {}) {
+  const normalized = normalizeAiReplayMatch(match);
+  const parts = [
+    normalized.kitId && `kitId=${normalized.kitId}`,
+    normalized.requestType && `requestType=${normalized.requestType}`,
+    normalized.taskTitle && `taskTitle=${normalized.taskTitle}`,
+    normalized.responseType && `responseType=${normalized.responseType}`,
+    normalized.routeKind && `routeKind=${normalized.routeKind}`,
+    normalized.contentSignature && `contentSignature=${normalized.contentSignature}`
+  ].filter(Boolean);
+  if (withPreview && safeText(normalized.contentPreview)) {
+    parts.push(`contentPreview=${safeText(normalized.contentPreview)}`);
+  }
+  return parts.length ? parts.join(" | ") : "-";
+}
+
+function buildAiMockViewerPayload(record, kind) {
+  if (!record) {
+    return {};
+  }
+  if (kind === "request") {
+    return {
+      request: cloneJson(record.requestPayload) || {},
+      providerRequest: cloneJson(record.providerRequest) || null
+    };
+  }
+  return {
+    response: cloneJson(record.responsePayload) || {},
+    providerResponse: cloneJson(record.providerResponse) || null
+  };
+}
+
+function syncSelectedAiMockRecordToUi() {
+  const record = getSelectedAiMockRecord();
+  updateAiMockFormEnabled(record);
+
+  if (!record) {
+    if (elements.aiMockRecordNameInput) {
+      elements.aiMockRecordNameInput.value = "";
+    }
+    if (elements.aiMockRecordEnabledCheckbox) {
+      elements.aiMockRecordEnabledCheckbox.checked = false;
+    }
+    if (elements.aiMockRecordNoteInput) {
+      elements.aiMockRecordNoteInput.value = "";
+    }
+    if (elements.aiMockRecordMatch) {
+      elements.aiMockRecordMatch.textContent = "-";
+    }
+    if (elements.aiMockRequestViewer) {
+      elements.aiMockRequestViewer.value = "";
+    }
+    if (elements.aiMockResponseViewer) {
+      elements.aiMockResponseViewer.value = "";
+    }
+    if (elements.aiMockEditor) {
+      elements.aiMockEditor.value = "";
+    }
+    return;
+  }
+
+  if (elements.aiMockRecordNameInput) {
+    elements.aiMockRecordNameInput.value = record.name || "";
+  }
+  if (elements.aiMockRecordEnabledCheckbox) {
+    elements.aiMockRecordEnabledCheckbox.checked = record.enabled !== false;
+  }
+  if (elements.aiMockRecordNoteInput) {
+    elements.aiMockRecordNoteInput.value = typeof record.note === "string" ? record.note : "";
+  }
+  if (elements.aiMockRecordMatch) {
+    const updatedAt = Number.isFinite(record.updatedAtEpochMs) ? record.updatedAtEpochMs : record.createdAtEpochMs;
+    const timestamp = Number.isFinite(updatedAt) ? new Date(updatedAt).toISOString() : "-";
+    elements.aiMockRecordMatch.textContent =
+      `${formatAiReplayMatchText(record.match)} | source=${safeText(record.source) || "-"} | updatedAt=${timestamp}`;
+  }
+  if (elements.aiMockRequestViewer) {
+    elements.aiMockRequestViewer.value = prettyJson(buildAiMockViewerPayload(record, "request"));
+  }
+  if (elements.aiMockResponseViewer) {
+    elements.aiMockResponseViewer.value = prettyJson(buildAiMockViewerPayload(record, "response"));
+  }
+  if (elements.aiMockEditor) {
+    elements.aiMockEditor.value = prettyJson(record.output);
+  }
 }
 
 function renderAiMockList() {
@@ -4608,19 +4960,25 @@ function renderAiMockList() {
       return;
     }
 
-    const taskTitle = safeText(record.taskTitle) || "(no task.title)";
-    const previewLine = safeText(record.basePreview).replaceAll("\r\n", "\n").split("\n")[0];
-    const keyLabel = previewLine ? `${taskTitle} · ${previewLine}` : taskTitle;
-
+    const title = safeText(record.name) || safeText(record.taskTitle) || "(unnamed replay)";
+    const previewLine =
+      safeText(record.match?.contentPreview || record.basePreview).replaceAll("\r\n", "\n").split("\n")[0] || "";
+    const subtitle = previewLine ? `${safeText(record.taskTitle) || "-"} · ${previewLine}` : safeText(record.taskTitle) || "-";
     const at = Number.isFinite(record.updatedAtEpochMs) ? record.updatedAtEpochMs : record.createdAtEpochMs;
     const timestamp = Number.isFinite(at) ? new Date(at).toISOString().slice(0, 19).replace("T", " ") : "-";
-    const metaParts = [safeText(record.output?.type) || "-", safeText(record.responseType) || "-", timestamp].filter(Boolean);
+    const metaParts = [
+      record.enabled === false ? "disabled" : "enabled",
+      safeText(record.source) || "-",
+      safeText(record.responseType) || "-",
+      timestamp
+    ].filter(Boolean);
 
     const item = document.createElement("div");
     item.className = ["ai-mock-item", selectedId === id ? "ai-mock-item--selected" : ""].filter(Boolean).join(" ");
     item.dataset.id = id;
     item.innerHTML = `
-      <div class="key">${escapeHtml(keyLabel)}</div>
+      <div class="key">${escapeHtml(title)}</div>
+      <div class="meta">${escapeHtml(subtitle)}</div>
       <div class="meta">${escapeHtml(metaParts.join(" · "))}</div>
     `;
     item.addEventListener("click", () => selectAiMockRecord(id));
@@ -4632,11 +4990,9 @@ function renderAiMockList() {
   const selected = getSelectedAiMockRecord();
   if (!selected) {
     state.aiMock.selectedId = null;
-    if (elements.aiMockEditor) {
-      elements.aiMockEditor.value = "";
-    }
     state.aiMock.editorDirty = false;
     state.aiMock.editorError = null;
+    syncSelectedAiMockRecordToUi();
   }
 
   updateAiMockEditorButtons();
@@ -4670,12 +5026,12 @@ function validateAiMockEditorValue(raw) {
 
 function resetAiMockEditorEdits() {
   const record = getSelectedAiMockRecord();
-  if (!record || !elements.aiMockEditor) {
+  if (!record) {
     return;
   }
   state.aiMock.editorDirty = false;
   state.aiMock.editorError = null;
-  elements.aiMockEditor.value = prettyJson(record.output);
+  syncSelectedAiMockRecordToUi();
   updateAiMockEditorButtons();
 }
 
@@ -4693,23 +5049,34 @@ function saveAiMockEditorEdits() {
   }
 
   const updatedAtEpochMs = Date.now();
-  const nextRecord = {
+  const responsePayload = isPlainObject(record.responsePayload)
+    ? { ...cloneJson(record.responsePayload), output: cloneJson(validation.output) }
+    : { status: "succeeded", output: cloneJson(validation.output) };
+  const nextRecord = normalizeAiMockRecord({
     ...record,
-    output: validation.output,
-    updatedAtEpochMs
-  };
+    name: safeText(elements.aiMockRecordNameInput?.value) || record.name,
+    note: typeof elements.aiMockRecordNoteInput?.value === "string" ? elements.aiMockRecordNoteInput.value : record.note,
+    enabled: elements.aiMockRecordEnabledCheckbox?.checked !== false,
+    updatedAtEpochMs,
+    responsePayload,
+    output: validation.output
+  });
+  if (!nextRecord) {
+    state.aiMock.editorError = "record normalization failed";
+    updateAiMockEditorButtons();
+    return;
+  }
 
-  const nextRecords = [nextRecord, ...state.aiMock.records.filter((item) => item && item.key !== record.key)];
+  const nextRecords = [nextRecord, ...state.aiMock.records.filter((item) => item && item.id !== record.id)];
   state.aiMock.records = normalizeAiMockRecords(nextRecords);
   persistAiMockRecords(state.aiMock.records);
 
   state.aiMock.selectedId = nextRecord.id;
   state.aiMock.editorDirty = false;
   state.aiMock.editorError = null;
-  elements.aiMockEditor.value = prettyJson(nextRecord.output);
-  setAiMockLastStatus("saved recording edits");
-
+  setAiMockLastStatus("saved replay record");
   renderAiMockList();
+  syncSelectedAiMockRecordToUi();
 }
 
 function deleteSelectedAiMockRecord() {
@@ -4717,72 +5084,116 @@ function deleteSelectedAiMockRecord() {
   if (!record) {
     return;
   }
-  const ok = confirm(`删除 recording？\n\n${record.taskTitle || "(no task.title)"}\n${record.key}`);
+  const ok = confirm(`删除 replay record？\n\n${record.name || record.taskTitle || "(unnamed)"}\n${formatAiReplayMatchText(record.match, { withPreview: false })}`);
   if (!ok) {
     return;
   }
 
-  state.aiMock.records = state.aiMock.records.filter((item) => item && item.key !== record.key);
+  state.aiMock.records = state.aiMock.records.filter((item) => item && item.id !== record.id);
   persistAiMockRecords(state.aiMock.records);
 
   state.aiMock.selectedId = null;
   state.aiMock.editorDirty = false;
   state.aiMock.editorError = null;
-  if (elements.aiMockEditor) {
-    elements.aiMockEditor.value = "";
-  }
 
-  setAiMockLastStatus("deleted recording");
+  setAiMockLastStatus("deleted replay record");
   renderAiMockList();
   updateAiMockSaveLastAvailability();
 }
 
 function saveLastAiMockFromLog() {
-  const pair = findLatestAiRequestResponsePair();
-  if (!pair) {
-    alert("未找到最近的 ai.request/ai.response。");
+  const capture = getCurrentAiMockCapture();
+  if (!capture) {
+    alert("未找到最近的 ai.request/ai.response capture。");
     return;
   }
 
-  const requestPayload = pair.requestRecord?.envelope?.payload;
-  const responsePayload = pair.responseRecord?.envelope?.payload;
-  const match = buildAiMockMatchInfo(requestPayload);
-  const output = normalizeAiMockOutput(responsePayload?.output);
-  if (!output) {
-    alert("ai.response.output 不是可录制的格式。");
+  const matchInfo = buildAiMockMatchInfo(capture.requestEnvelope);
+  const output = normalizeAiMockOutput(capture.output || capture.responsePayload?.output);
+  if (!output || !matchInfo) {
+    alert("无法从最近一次 AI 结果生成 replay record。");
     return;
   }
 
   const now = Date.now();
-  const existing = state.aiMock.records.find((item) => item && item.key === match.key) || null;
+  const existing = state.aiMock.records.find((item) => item && item.key === matchInfo.key) || null;
   const record = normalizeAiMockRecord({
     id: existing?.id || nextId("ai-mock"),
-    key: match.key,
-    taskTitle: match.taskTitle,
-    responseType: match.responseType,
-    basePreview: match.basePreview,
+    key: matchInfo.key,
+    name: existing?.name || safeText(matchInfo.taskTitle) || "replay-record",
+    note: existing?.note || "",
+    enabled: existing?.enabled !== false,
+    source: safeText(capture.source) || existing?.source || "demo",
+    match: matchInfo.match,
+    kitId: matchInfo.match.kitId,
+    requestType: matchInfo.match.requestType,
+    taskTitle: matchInfo.taskTitle,
+    responseType: matchInfo.responseType,
+    basePreview: matchInfo.basePreview,
     createdAtEpochMs: existing?.createdAtEpochMs || now,
     updatedAtEpochMs: now,
+    provider: capture.provider || existing?.provider || null,
+    requestPayload: cloneJson(capture.requestPayload),
+    responsePayload: cloneJson(capture.responsePayload),
+    providerRequest: cloneJson(capture.providerRequest),
+    providerResponse: cloneJson(capture.providerResponse),
     output
   });
   if (!record) {
-    alert("recording 生成失败。");
+    alert("replay record 生成失败。");
     return;
   }
 
-  state.aiMock.records = normalizeAiMockRecords([record, ...state.aiMock.records.filter((item) => item && item.key !== record.key)]);
+  state.aiMock.records = normalizeAiMockRecords([record, ...state.aiMock.records.filter((item) => item && item.id !== record.id)]);
   persistAiMockRecords(state.aiMock.records);
 
   state.aiMock.selectedId = record.id;
   state.aiMock.editorDirty = false;
   state.aiMock.editorError = null;
-  if (elements.aiMockEditor) {
-    elements.aiMockEditor.value = prettyJson(record.output);
-  }
-
-  setAiMockLastStatus(`saved last result (${record.key})`);
+  syncSelectedAiMockRecordToUi();
+  setAiMockLastStatus(`saved replay (${record.key})`);
   renderAiMockList();
   updateAiMockSaveLastAvailability();
+}
+
+function scoreAiReplayRecordMatch(record, info) {
+  if (!record || record.enabled === false || !info) {
+    return null;
+  }
+
+  const recordMatch = normalizeAiReplayMatch(record.match, record);
+  const requestMatch = normalizeAiReplayMatch(info.match);
+  let score = 0;
+  const reasons = [];
+
+  for (const field of AI_REPLAY_MATCH_FIELDS) {
+    const expected = safeText(recordMatch[field]);
+    if (!expected) {
+      continue;
+    }
+    const actual = safeText(requestMatch[field]);
+    if (!actual || actual !== expected) {
+      return null;
+    }
+    score += 1;
+    reasons.push(`${field}=${expected}`);
+  }
+
+  return score > 0 ? { score, reasons } : null;
+}
+
+function findAiMockReplayRecord(info) {
+  let best = null;
+  state.aiMock.records.forEach((record) => {
+    const matched = scoreAiReplayRecordMatch(record, info);
+    if (!matched) {
+      return;
+    }
+    if (!best || matched.score > best.score) {
+      best = { record, score: matched.score, reasons: matched.reasons };
+    }
+  });
+  return best;
 }
 
 async function exportAiMockRecords() {
@@ -4827,11 +5238,15 @@ function initAiMockControls() {
 
   state.aiMock.mode = getAiMockModePreference();
   state.aiMock.records = getAiMockRecordsPreference();
+  state.aiMock.providerConfig = getAiProviderConfigPreference();
 
   elements.aiMockModeSelect.value = normalizeAiMockMode(state.aiMock.mode) || "demo";
+  populateAiProviderInputs(state.aiMock.providerConfig);
+  updateAiProviderStatus();
   updateAiMockModeHint();
   updateAiMockSaveLastAvailability();
   renderAiMockList();
+  syncSelectedAiMockRecordToUi();
   updateAiMockStatusLine();
 
   elements.aiMockModeSelect.addEventListener("change", () => {
@@ -4839,6 +5254,23 @@ function initAiMockControls() {
     persistAiMockMode(state.aiMock.mode);
     updateAiMockModeHint();
     setAiMockLastStatus(`mode=${state.aiMock.mode}`);
+  });
+
+  elements.aiProviderSaveButton?.addEventListener("click", () => {
+    state.aiMock.providerConfig = readAiProviderInputs();
+    persistAiProviderConfig(state.aiMock.providerConfig);
+    populateAiProviderInputs(state.aiMock.providerConfig);
+    updateAiProviderStatus();
+    updateAiMockModeHint();
+    setAiMockLastStatus(`saved provider config (${state.aiMock.providerConfig.kind})`);
+  });
+  elements.aiProviderResetButton?.addEventListener("click", () => {
+    state.aiMock.providerConfig = defaultAiProviderConfig();
+    persistAiProviderConfig(state.aiMock.providerConfig);
+    populateAiProviderInputs(state.aiMock.providerConfig);
+    updateAiProviderStatus();
+    updateAiMockModeHint();
+    setAiMockLastStatus("reset provider config");
   });
 
   elements.aiMockSaveLastButton?.addEventListener("click", () => saveLastAiMockFromLog());
@@ -4861,12 +5293,19 @@ function initAiMockControls() {
 
   elements.aiMockSaveEditButton?.addEventListener("click", () => saveAiMockEditorEdits());
   elements.aiMockResetEditButton?.addEventListener("click", () => resetAiMockEditorEdits());
-  elements.aiMockEditor?.addEventListener("input", () => {
+  const markDirty = () => {
+    if (!getSelectedAiMockRecord()) {
+      return;
+    }
     state.aiMock.editorDirty = true;
     const validation = validateAiMockEditorValue(elements.aiMockEditor.value);
     state.aiMock.editorError = validation.ok ? null : validation.error;
     updateAiMockEditorButtons();
-  });
+  };
+  elements.aiMockEditor?.addEventListener("input", markDirty);
+  elements.aiMockRecordNameInput?.addEventListener("input", markDirty);
+  elements.aiMockRecordNoteInput?.addEventListener("input", markDirty);
+  elements.aiMockRecordEnabledCheckbox?.addEventListener("change", markDirty);
 }
 
 async function uploadFileToFilestore(file) {
@@ -5172,6 +5611,200 @@ function generateDemoTextForAiRequest(payload) {
     modifiers: payload?.input?.modifiers
   })[0]?.text;
   return fallback || "(kitstudio demo)";
+}
+
+function buildAiSuccessResponsePayload(output) {
+  return {
+    status: "succeeded",
+    requestContext: cloneJson(state.context),
+    output: cloneJson(output)
+  };
+}
+
+function postAiSuccessResponse(
+  requestEnvelope,
+  output,
+  { origin = "ai:demo", source = "demo", provider = null, providerRequest = null, providerResponse = null } = {}
+) {
+  const responsePayload = buildAiSuccessResponsePayload(output);
+  const responseEnvelope = buildHostEnvelope("ai.response", responsePayload, { replyTo: requestEnvelope?.messageId });
+  const capture = buildAiMockCapture({
+    source,
+    requestEnvelope,
+    responseEnvelope,
+    provider,
+    providerRequest,
+    providerResponse
+  });
+  if (capture) {
+    setAiMockLastCapture(capture);
+  }
+  postToKit(responseEnvelope, { logMeta: origin ? { origin } : null });
+  return responseEnvelope;
+}
+
+async function requestRealAiResponse(requestEnvelope) {
+  const providerConfig = normalizeAiProviderConfig(state.aiMock.providerConfig);
+  if (!isAiProviderConfigured(providerConfig)) {
+    return {
+      ok: false,
+      error: {
+        code: "ai_real_provider_not_configured",
+        message: "Real AI provider is not configured. Fill Base URL, API Key, and Model in DevTools -> AI.",
+        retryable: false,
+        details: {
+          configured: false
+        }
+      }
+    };
+  }
+
+  try {
+    const response = await fetch("/api/ai/request", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        provider: providerConfig,
+        envelope: cloneJson(requestEnvelope)
+      })
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body || body.ok !== true) {
+      const error = isPlainObject(body?.error) ? body.error : {};
+      return {
+        ok: false,
+        error: {
+          code: safeText(error.code) || "ai_real_request_failed",
+          message: safeText(error.message) || `Real AI request failed (${response.status}).`,
+          retryable: error.retryable !== false,
+          details: isPlainObject(error.details) ? error.details : { status: response.status }
+        }
+      };
+    }
+
+    const output = normalizeAiMockOutput(body.output);
+    if (!output) {
+      return {
+        ok: false,
+        error: {
+          code: "ai_real_invalid_output",
+          message: "Real AI response did not contain a valid output payload.",
+          retryable: false,
+          details: {}
+        }
+      };
+    }
+
+    return {
+      ok: true,
+      output,
+      provider: normalizeAiProviderDescriptor(body.provider),
+      providerRequest: isPlainObject(body.providerRequest) ? body.providerRequest : null,
+      providerResponse: isPlainObject(body.providerResponse) ? body.providerResponse : null
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "ai_real_request_failed",
+        message: `Real AI request failed: ${String(error?.message || error)}`,
+        retryable: true,
+        details: {}
+      }
+    };
+  }
+}
+
+async function handleAiRequestEnvelope(envelope) {
+  const payload = isPlainObject(envelope?.payload) ? envelope.payload : {};
+  const mockMode = normalizeAiMockMode(state.aiMock?.mode) || "demo";
+  const matchInfo = buildAiMockMatchInfo(envelope);
+
+  if (mockMode === "replay") {
+    const matched = findAiMockReplayRecord(matchInfo);
+    if (!matched?.record) {
+      setAiMockLastStatus(`replay miss (${matchInfo.key})`);
+      bridgeError({
+        replyTo: envelope.messageId,
+        code: "ai_mock_miss",
+        message:
+          "AI replay miss: no enabled replay record matched this ai.request.\n\n" +
+          "Open DevTools -> AI, run the request in demo/real, then click \"保存为 Replay\".",
+        retryable: false,
+        details: {
+          match: matchInfo.match
+        }
+      });
+      return;
+    }
+
+    setAiMockLastStatus(`replay hit (${matched.reasons.join(", ")})`);
+    postAiSuccessResponse(envelope, matched.record.output, {
+      origin: "ai:replay",
+      source: "replay",
+      provider: matched.record.provider,
+      providerRequest: matched.record.providerRequest,
+      providerResponse: matched.record.providerResponse
+    });
+    return;
+  }
+
+  if (mockMode === "real") {
+    const realResult = await requestRealAiResponse(envelope);
+    if (!realResult.ok) {
+      setAiMockLastStatus(`real error (${realResult.error.code})`);
+      bridgeError({
+        replyTo: envelope.messageId,
+        code: realResult.error.code,
+        message: realResult.error.message,
+        retryable: realResult.error.retryable,
+        details: realResult.error.details
+      });
+      return;
+    }
+
+    setAiMockLastStatus(`real ok (${formatAiProviderConfigLabel(realResult.provider || state.aiMock.providerConfig)})`);
+    postAiSuccessResponse(envelope, realResult.output, {
+      origin: "ai:real",
+      source: "real",
+      provider: realResult.provider,
+      providerRequest: realResult.providerRequest,
+      providerResponse: realResult.providerResponse
+    });
+    return;
+  }
+
+  const responseType = safeText(payload?.response?.type).toLowerCase();
+  const wantsText =
+    responseType === "text" || responseType === "plain-text" || responseType === "markdown" || responseType === "string";
+  if (wantsText) {
+    const text = generateDemoTextForAiRequest(payload);
+    setAiMockLastStatus(`demo text (${matchInfo.key})`);
+    postAiSuccessResponse(envelope, { type: "text", text }, { origin: "ai:demo", source: "demo" });
+    return;
+  }
+
+  const candidates = generateDemoCandidates({
+    preferredTone: payload?.input?.preferredTone,
+    modifiers: payload?.input?.modifiers
+  }).map((candidate) => ({
+    text: candidate.text,
+    tone: "AI（Demo）",
+    risk: candidate.risk,
+    rationale: candidate.rationale
+  }));
+
+  setAiMockLastStatus(`demo json (${matchInfo.key})`);
+  postAiSuccessResponse(
+    envelope,
+    {
+      type: "json",
+      json: { candidates }
+    },
+    { origin: "ai:demo", source: "demo" }
+  );
 }
 
 function renderCandidates(replyTo, requestPayload) {
@@ -6858,107 +7491,7 @@ function handleUiEnvelope(envelope) {
       if (!ensurePermission("ai.request", envelope.messageId)) {
         return;
       }
-
-      const mockMode = normalizeAiMockMode(state.aiMock?.mode) || "demo";
-      const match = buildAiMockMatchInfo(payload);
-
-      if (mockMode === "replay") {
-        const record = state.aiMock.records.find((item) => item && item.key === match.key) || null;
-        if (!record) {
-          setAiMockLastStatus(`replay miss (${match.key})`);
-          bridgeError({
-            replyTo: envelope.messageId,
-            code: "ai_mock_miss",
-            message:
-              "AI mock replay miss: no recording matched this ai.request.\n\n" +
-              "Open DevTools -> AI, then run the request once, and click \"保存最近结果\".",
-            retryable: false,
-            details: { key: match.key, responseType: match.responseType, taskTitle: match.taskTitle }
-          });
-          return;
-        }
-
-        setAiMockLastStatus(`replay hit (${match.key})`);
-        postToKit(
-          buildHostEnvelope(
-            "ai.response",
-            {
-              status: "succeeded",
-              requestContext: { ...state.context },
-              output: cloneJson(record.output)
-            },
-            { replyTo: envelope.messageId }
-          ),
-          { logMeta: { origin: "ai:replay" } }
-        );
-        return;
-      }
-
-      if (mockMode === "real") {
-        const remoteMode = normalizeRemoteAttachMode(state.remoteAttach?.mode) || "observe";
-        const connected = state.remoteAttach?.connected === true;
-        const bridgeOn = remoteMode === "bridge" || remoteMode === "remote-host";
-
-        if (connected && bridgeOn) {
-          setAiMockLastStatus("real: waiting for remote host (no local response)");
-          return;
-        }
-
-        setAiMockLastStatus("real mode not ready (needs Remote Attach bridge/remote-host + connected)");
-        bridgeError({
-          replyTo: envelope.messageId,
-          code: "ai_real_mode_not_ready",
-          message:
-            "AI mock real mode requires Remote Attach in bridge/remote-host mode and connected.\n\n" +
-            "Tip: switch Remote Attach mode to \"remote-host\" (or \"bridge\") and connect to a real host.",
-          retryable: false,
-          details: { remoteMode, connected }
-        });
-        return;
-      }
-
-      const responseType = safeText(payload?.response?.type).toLowerCase();
-      const wantsText =
-        responseType === "text" || responseType === "plain-text" || responseType === "markdown" || responseType === "string";
-      if (wantsText) {
-        const text = generateDemoTextForAiRequest(payload);
-        postToKit(
-          buildHostEnvelope(
-            "ai.response",
-            {
-              status: "succeeded",
-              requestContext: { ...state.context },
-              output: { type: "text", text }
-            },
-            { replyTo: envelope.messageId }
-          ),
-          { logMeta: { origin: "ai:demo" } }
-        );
-        return;
-      }
-
-      const candidates = generateDemoCandidates({
-        preferredTone: payload?.input?.preferredTone,
-        modifiers: payload?.input?.modifiers
-      }).map((candidate) => ({
-        text: candidate.text,
-        tone: "AI（Demo）",
-        risk: candidate.risk,
-        rationale: candidate.rationale
-      }));
-
-      postToKit(
-        buildHostEnvelope(
-          "ai.response",
-          {
-            status: "succeeded",
-            requestContext: { ...state.context },
-            output: { type: "json", json: { candidates } }
-          },
-          { replyTo: envelope.messageId }
-        ),
-        { logMeta: { origin: "ai:demo" } }
-      );
+      void handleAiRequestEnvelope(envelope);
       return;
     }
     case "ai.agent.list": {

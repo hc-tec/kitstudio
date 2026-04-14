@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-14T12:58:00+08:00
+> 更新时间：2026-04-14T16:45:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -43,7 +43,9 @@
   - [x] 只接管 `ai.request`，普通 `network.fetch/files/...` 继续走原链路
   - [x] 录制最近一次 `ai.request -> ai.response`
   - [x] 录制结果支持编辑 / 导入 / 导出 / 工作区持久化
-  - [x] `replay` 按请求签名命中，不依赖“第几个请求”，并发时不靠队列猜测
+  - [x] `replay` 按显式 match 命中，不依赖“第几个请求”，并发时不靠队列猜测
+  - [x] `real` 通过本地 `POST /api/ai/request` 调用最小 `openai-compatible` provider，而不是继续依赖 Remote Attach 占位
+  - [x] replay record 支持编辑 `output.text/output.json`、名称、备注、启用状态，并保留 provider request/response 以便回放和排查
 - [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖核心 UI/功能的“视觉 E2E”（脚本：`scripts/e2e.ps1`）
   - `file-upload-lab`：`settings.open` / `storage.get/set` / `files.pick` / `network.fetch bodyRef`（`/api/e2e/echo`）
   - `task.cancel`：慢 `network.fetch`（`/api/e2e/delay`）→ canceled（kit 内「取消任务」按钮触发）

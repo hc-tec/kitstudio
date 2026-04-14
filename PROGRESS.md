@@ -17,11 +17,12 @@
 - 结果：
   - DevTools 新增 `AI` 面板，支持 `demo / replay / real` 三种模式。
   - `replay` 只作用于 `ai.request`，普通 `network.fetch / files.* / tasks.* / kits.*` 继续走原有 Host Simulator / Fixture 链路，不做全局网络层劫持。
-  - 录制逻辑改为从 Inspector log 中提取最近一组 `ai.request -> ai.response`，保存为本地 recording。
-  - recording 支持在面板里直接编辑 `output.text / output.json`，并支持导入 / 导出。
+  - `real` 模式不再依赖 Remote Attach 占位，而是通过本地 `POST /api/ai/request` 直连最小 `openai-compatible` provider；provider 配置仅保存在当前浏览器。
+  - 录制逻辑现在会保存最近一次 `ai.request -> ai.response` capture；当来源是 `real` 时，同时保留 provider request/response，后续可保存为 replay record。
+  - replay record 支持在面板里直接编辑 `output.text / output.json`、名称、备注、启用状态，并支持导入 / 导出。
   - 工作区导出现在会带上 `aiMock.mode + records`，导入后可直接恢复当前 AI 开发状态。
-  - `replay` 改为按请求签名命中：基于 `response.type + route.kind + task.title + systemPrompt + source text` 计算 key，而不是按“第几个请求”排队猜测，因此并发下不会因为顺序漂移串线。
-  - `real` 模式只对 `ai.request` 停止本地响应；推荐配合 `Remote Attach = bridge` 使用，这样普通请求仍然本地处理，只把 AI 交给远端宿主。
+  - `replay` 改为按显式 match 命中：当前至少包含 `kitId + requestType + taskTitle + responseType + route.kind + contentSignature`，并把 match 条件和命中来源直接显示在 UI 中，因此并发下不会因为顺序漂移串线。
+  - `real` / `replay` 未命中或失败时都会显式报错，不会静默回退到 demo。
   - 现有 `Fixture` 仍可做整段会话回放，但对 `ai.request` 明确让位给 `AI` 面板，避免两套机制互相抢控制权。
 
 ### 本次采用的设计准则

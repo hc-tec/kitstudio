@@ -767,6 +767,10 @@
     grid-template-rows: 180px 1fr;
   }
 
+  .ai-mock {
+    grid-template-rows: 180px 1fr;
+  }
+
   .storage-list,
   .network-list,
   .files-list,
@@ -777,6 +781,45 @@
 
   .ai-mock-details {
     @apply flex flex-col gap-2 min-h-0;
+  }
+
+  .ai-provider {
+    @apply rounded-lg border border-dashed border-input/80 bg-muted/15 px-3 py-2;
+  }
+
+  .ai-provider > summary {
+    @apply cursor-pointer text-xs font-medium text-foreground;
+    list-style: none;
+  }
+
+  .ai-provider > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ai-provider[open] > summary {
+    @apply mb-2;
+  }
+
+  .ai-mock-debug {
+    @apply rounded-lg border border-dashed border-input/70 bg-muted/10 px-3 py-2;
+  }
+
+  .ai-mock-debug > summary {
+    @apply cursor-pointer text-xs font-medium text-foreground;
+    list-style: none;
+  }
+
+  .ai-mock-debug > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ai-mock-debug[open] > summary {
+    @apply mb-2;
+  }
+
+  .ai-mock-debug-grid {
+    @apply grid gap-2;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .network-details,
