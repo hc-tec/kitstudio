@@ -4165,6 +4165,111 @@ function generateDemoCandidates({ preferredTone = "balanced", modifiers = [] } =
   }));
 }
 
+function collectStringValues(value, out, depth = 2, limit = 80) {
+  if (!value || out.length >= limit || depth < 0) {
+    return;
+  }
+
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectStringValues(item, out, depth - 1, limit);
+      if (out.length >= limit) {
+        return;
+      }
+    }
+    return;
+  }
+
+  if (isPlainObject(value)) {
+    for (const item of Object.values(value)) {
+      collectStringValues(item, out, depth - 1, limit);
+      if (out.length >= limit) {
+        return;
+      }
+    }
+  }
+}
+
+function demoRewriteText(rawText) {
+  const normalized = safeText(rawText).replaceAll("\r\n", "\n").replaceAll("\u3000", " ");
+  if (!normalized) {
+    return "";
+  }
+
+  const trimmedLines = normalized
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n");
+
+  return trimmedLines.replace(/[ \t]{2,}/g, " ").trim();
+}
+
+function pickDemoInputText(input) {
+  if (!input) {
+    return "";
+  }
+
+  if (typeof input === "string") {
+    return safeText(input);
+  }
+
+  if (isPlainObject(input)) {
+    const prioritizedKeys = [
+      "text",
+      "selectionText",
+      "clipboardText",
+      "draft",
+      "draftText",
+      "content",
+      "originalText",
+      "message"
+    ];
+
+    for (const key of prioritizedKeys) {
+      const candidate = safeText(input[key]);
+      if (candidate) {
+        return candidate;
+      }
+    }
+  }
+
+  const collected = [];
+  collectStringValues(input, collected);
+  if (!collected.length) {
+    return "";
+  }
+
+  let best = "";
+  for (const value of collected) {
+    const candidate = safeText(value);
+    if (candidate.length > best.length) {
+      best = candidate;
+    }
+  }
+
+  return best;
+}
+
+function generateDemoTextForAiRequest(payload) {
+  const inputText = pickDemoInputText(payload?.input);
+  const base = inputText || safeText(payload?.prompt);
+  const rewritten = demoRewriteText(base);
+  if (rewritten) {
+    return rewritten.length > 8000 ? rewritten.slice(0, 8000) : rewritten;
+  }
+
+  const fallback = generateDemoCandidates({
+    preferredTone: payload?.input?.preferredTone,
+    modifiers: payload?.input?.modifiers
+  })[0]?.text;
+  return fallback || "(kitstudio demo)";
+}
+
 function renderCandidates(replyTo, requestPayload) {
   const candidates = generateDemoCandidates({
     preferredTone: requestPayload?.preferredTone,
@@ -5849,6 +5954,26 @@ function handleUiEnvelope(envelope) {
       if (!ensurePermission("ai.request", envelope.messageId)) {
         return;
       }
+
+      const responseType = safeText(payload?.response?.type).toLowerCase();
+      const wantsText =
+        responseType === "text" || responseType === "plain-text" || responseType === "markdown" || responseType === "string";
+      if (wantsText) {
+        const text = generateDemoTextForAiRequest(payload);
+        postToKit(
+          buildHostEnvelope(
+            "ai.response",
+            {
+              status: "succeeded",
+              requestContext: { ...state.context },
+              output: { type: "text", text }
+            },
+            { replyTo: envelope.messageId }
+          )
+        );
+        return;
+      }
+
       const candidates = generateDemoCandidates({
         preferredTone: payload?.input?.preferredTone,
         modifiers: payload?.input?.modifiers

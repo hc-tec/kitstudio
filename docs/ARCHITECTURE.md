@@ -27,6 +27,8 @@
 - `candidates.regenerate` → `candidates.render`（本地 demo）
 - `candidate.insert/replace` → 写入“目标输入框” + `host.state.update`
 - `ai.request` → `ai.response`（本地 demo）
+  - `response.type = "json"`：返回 `output.type = "json"`，结构为 `{ candidates }`（用于候选/结构化验证）
+  - `response.type = "text"`：返回 `output.type = "text"`（用于正文类预览）
 - `ai.agent.list/run` → `ai.agent.list.result` / `ai.agent.run.result`（本地 stub）
 - `panel.state.update` → `panel.state.ack`
 - `network.fetch` → `network.fetch.result`（Node 代理）
