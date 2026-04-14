@@ -107,6 +107,18 @@ const elements = {
   tasksClearButton: document.getElementById("tasksClearButton"),
   tasksList: document.getElementById("tasksList"),
   tasksDetails: document.getElementById("tasksDetails"),
+  aiMockModeSelect: document.getElementById("aiMockModeSelect"),
+  aiMockSaveLastButton: document.getElementById("aiMockSaveLastButton"),
+  aiMockDeleteSelectedButton: document.getElementById("aiMockDeleteSelectedButton"),
+  aiMockExportButton: document.getElementById("aiMockExportButton"),
+  aiMockImportButton: document.getElementById("aiMockImportButton"),
+  aiMockImportFile: document.getElementById("aiMockImportFile"),
+  aiMockModeHint: document.getElementById("aiMockModeHint"),
+  aiMockList: document.getElementById("aiMockList"),
+  aiMockSaveEditButton: document.getElementById("aiMockSaveEditButton"),
+  aiMockResetEditButton: document.getElementById("aiMockResetEditButton"),
+  aiMockStatus: document.getElementById("aiMockStatus"),
+  aiMockEditor: document.getElementById("aiMockEditor"),
   actionDialog: document.getElementById("actionDialog"),
   actionDialogTitle: document.getElementById("actionDialogTitle"),
   actionDialogBody: document.getElementById("actionDialogBody"),
@@ -128,6 +140,11 @@ const REMOTE_ATTACH_TOKEN_STORAGE_KEY = "kitstudio.remoteAttach.token";
 const REMOTE_ATTACH_ORIGIN_DEVTOOLS = "kitstudio:devtools";
 const STORE_KIT_SIM_STATE_STORAGE_KEY = "kitstudio.storeKit.simState";
 const LEFT_PANE_GROUP_STORAGE_KEY = "kitstudio.leftPane.group";
+const AI_MOCK_MODE_STORAGE_KEY = "kitstudio.aiMock.mode";
+const AI_MOCK_RECORDS_STORAGE_KEY = "kitstudio.aiMock.records";
+const AI_MOCK_EXPORT_KIND = "kitstudio.ai-mock";
+const AI_MOCK_EXPORT_VERSION = 1;
+const MAX_AI_MOCK_RECORDS = 50;
 
 function nowIso() {
   return new Date().toISOString();
@@ -729,6 +746,128 @@ function persistRemoteAttachToken(token) {
   }
 }
 
+function normalizeAiMockMode(value) {
+  const text = safeText(value).toLowerCase();
+  if (text === "demo" || text === "replay" || text === "real") {
+    return text;
+  }
+  return null;
+}
+
+function getAiMockModePreference() {
+  try {
+    return normalizeAiMockMode(localStorage.getItem(AI_MOCK_MODE_STORAGE_KEY)) || "demo";
+  } catch {
+    return "demo";
+  }
+}
+
+function persistAiMockMode(mode) {
+  const normalized = normalizeAiMockMode(mode) || "demo";
+  try {
+    localStorage.setItem(AI_MOCK_MODE_STORAGE_KEY, normalized);
+  } catch {
+    // ignore
+  }
+}
+
+function normalizeAiMockOutput(output) {
+  if (!isPlainObject(output)) {
+    return null;
+  }
+
+  const rawType = safeText(output.type).toLowerCase();
+  if (rawType === "text" || rawType === "plain-text" || rawType === "markdown" || rawType === "string") {
+    const text = typeof output.text === "string" ? output.text : "";
+    return { type: "text", text };
+  }
+
+  if (rawType === "json") {
+    return { type: "json", json: cloneJson(output.json) };
+  }
+
+  return null;
+}
+
+function normalizeAiMockRecord(record) {
+  if (!isPlainObject(record)) {
+    return null;
+  }
+
+  const key = safeText(record.key);
+  const output = normalizeAiMockOutput(record.output);
+  if (!key || !output) {
+    return null;
+  }
+
+  const createdAtEpochMs = Number.isFinite(record.createdAtEpochMs) ? record.createdAtEpochMs : Date.now();
+  const updatedAtEpochMs = Number.isFinite(record.updatedAtEpochMs) ? record.updatedAtEpochMs : null;
+
+  return {
+    id: safeText(record.id) || nextId("ai-mock"),
+    key,
+    taskTitle: safeText(record.taskTitle),
+    responseType: safeText(record.responseType),
+    basePreview: safeText(record.basePreview),
+    createdAtEpochMs,
+    ...(updatedAtEpochMs ? { updatedAtEpochMs } : null),
+    output
+  };
+}
+
+function normalizeAiMockRecords(records) {
+  if (!Array.isArray(records)) {
+    return [];
+  }
+
+  const byKey = new Map();
+  records.forEach((record) => {
+    const normalized = normalizeAiMockRecord(record);
+    if (!normalized) {
+      return;
+    }
+
+    const existing = byKey.get(normalized.key) || null;
+    if (!existing) {
+      byKey.set(normalized.key, normalized);
+      return;
+    }
+
+    const existingAt = Number.isFinite(existing.updatedAtEpochMs) ? existing.updatedAtEpochMs : existing.createdAtEpochMs;
+    const nextAt = Number.isFinite(normalized.updatedAtEpochMs) ? normalized.updatedAtEpochMs : normalized.createdAtEpochMs;
+    if (nextAt >= existingAt) {
+      byKey.set(normalized.key, normalized);
+    }
+  });
+
+  const merged = Array.from(byKey.values()).sort((a, b) => {
+    const aAt = Number.isFinite(a.updatedAtEpochMs) ? a.updatedAtEpochMs : a.createdAtEpochMs;
+    const bAt = Number.isFinite(b.updatedAtEpochMs) ? b.updatedAtEpochMs : b.createdAtEpochMs;
+    return bAt - aAt;
+  });
+
+  return merged.length > MAX_AI_MOCK_RECORDS ? merged.slice(0, MAX_AI_MOCK_RECORDS) : merged;
+}
+
+function getAiMockRecordsPreference() {
+  try {
+    const raw = localStorage.getItem(AI_MOCK_RECORDS_STORAGE_KEY);
+    const parsed = safeJsonParse(raw, []);
+    return normalizeAiMockRecords(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function persistAiMockRecords(records) {
+  const normalized = normalizeAiMockRecords(records);
+  try {
+    localStorage.setItem(AI_MOCK_RECORDS_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // ignore
+  }
+}
+
 function shouldMirrorLocalTraffic() {
   const mode = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
   return mode === "tap" || mode === "bridge" || mode === "remote-host";
@@ -878,6 +1017,8 @@ function updateRemoteAttachUi() {
   const connected = state.remoteAttach.connected === true;
   const status = safeText(state.remoteAttach.status) || (connected ? "connected" : "disconnected");
   const mode = normalizeRemoteAttachMode(state.remoteAttach.mode) || "observe";
+
+  updateAiMockModeHint();
 
   if (elements.remoteConnectButton) {
     elements.remoteConnectButton.disabled = connected || status === "connecting";
@@ -2001,6 +2142,14 @@ const state = {
     historyIds: [],
     selectedId: null
   },
+  aiMock: {
+    mode: "demo",
+    records: [],
+    selectedId: null,
+    editorDirty: false,
+    editorError: null,
+    lastStatus: "-"
+  },
   pending: {
     filePick: null
   },
@@ -2504,6 +2653,7 @@ function logEnvelope(
   renderLogList();
   updateLogSelectionUi();
   elements.logList.scrollTop = elements.logList.scrollHeight;
+  updateAiMockSaveLastAvailability();
 }
 
 function clearLog() {
@@ -2511,6 +2661,7 @@ function clearLog() {
   state.selectedLogId = null;
   state.remoteAttach?.seenEventIds?.clear?.();
   renderLogList({ preserveSelection: false });
+  updateAiMockSaveLastAvailability();
 }
 
 function buildSessionSnapshot() {
@@ -2551,6 +2702,10 @@ function buildWorkspaceSnapshot({ includeToken = false } = {}) {
       runnerPreset: getRunnerPresetPreference(),
       runnerScale: getRunnerScalePreference(),
       keyboardMock: getKeyboardMockPreference()
+    },
+    aiMock: {
+      mode: normalizeAiMockMode(state.aiMock?.mode) || "demo",
+      records: state.aiMock?.records || []
     },
     remoteAttach,
     session: buildSessionSnapshot()
@@ -2756,6 +2911,9 @@ function tryHandleWithFixture(envelope) {
   if (!requestType || !replyTo) {
     return false;
   }
+  if (requestType === "ai.request") {
+    return false;
+  }
 
   const queue = state.fixture.queueByRequestType?.[requestType];
   if (Array.isArray(queue) && queue.length > 0) {
@@ -2955,6 +3113,26 @@ async function importWorkspaceFromFile(file) {
     if (keyboardMock) {
       applyKeyboardMockPreset(keyboardMock, { persist: true });
     }
+  }
+
+  const aiMock = snapshot.aiMock;
+  if (isPlainObject(aiMock)) {
+    state.aiMock.mode = normalizeAiMockMode(aiMock.mode) || "demo";
+    state.aiMock.records = normalizeAiMockRecords(aiMock.records);
+    persistAiMockMode(state.aiMock.mode);
+    persistAiMockRecords(state.aiMock.records);
+    if (elements.aiMockModeSelect) {
+      elements.aiMockModeSelect.value = state.aiMock.mode;
+    }
+    state.aiMock.selectedId = null;
+    state.aiMock.editorDirty = false;
+    state.aiMock.editorError = null;
+    if (elements.aiMockEditor) {
+      elements.aiMockEditor.value = "";
+    }
+    renderAiMockList();
+    updateAiMockModeHint();
+    updateAiMockSaveLastAvailability();
   }
 
   const remoteAttach = snapshot.remoteAttach;
@@ -4168,6 +4346,458 @@ function renderFilesPanel() {
   if (!selectedId) {
     elements.filesDetails.textContent = "{}";
   }
+}
+
+function fnv1aHashHex(value) {
+  const text = String(value ?? "");
+  let hash = 0x811c9dc5;
+  for (let idx = 0; idx < text.length; idx += 1) {
+    hash ^= text.charCodeAt(idx);
+    hash = (hash * 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function buildAiMockMatchInfo(payload) {
+  const responseType = safeText(payload?.response?.type).toLowerCase() || "json";
+  const routeKind = safeText(payload?.route?.kind).toLowerCase();
+  const taskTitle = safeText(payload?.task?.title);
+  const systemPrompt = safeText(payload?.systemPrompt);
+  const userPrompt = getLastUserMessageText(payload?.messages);
+  const prompt = stringOrEmpty(payload?.prompt);
+
+  const extractedFromUserPrompt = extractSourceTextFromPrompt(userPrompt);
+  const extractedFromPrompt = extractSourceTextFromPrompt(prompt);
+  const extractedSource = extractedFromUserPrompt || extractedFromPrompt;
+
+  const inputText = pickDemoInputText(payload?.input);
+  const base = extractedSource || inputText || userPrompt || prompt;
+  const normalizedBase = safeText(base).replaceAll("\r\n", "\n");
+  const basePreview = normalizedBase.length > 200 ? `${normalizedBase.slice(0, 200)}...` : normalizedBase;
+
+  const signatureInput = [
+    `responseType=${responseType}`,
+    routeKind ? `routeKind=${routeKind}` : "",
+    taskTitle ? `taskTitle=${taskTitle}` : "",
+    systemPrompt ? `systemPrompt=${systemPrompt.slice(0, 400)}` : "",
+    normalizedBase ? `base=${normalizedBase.slice(0, 2000)}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return {
+    key: `ai-mock:v1:${fnv1aHashHex(signatureInput)}`,
+    responseType,
+    taskTitle,
+    basePreview
+  };
+}
+
+function findLatestAiRequestResponsePair() {
+  for (let idx = state.log.length - 1; idx >= 0; idx -= 1) {
+    const record = state.log[idx];
+    if (!record || record.direction !== "host->ui" || !isPlainObject(record.envelope)) {
+      continue;
+    }
+    if (record.envelope.type !== "ai.response") {
+      continue;
+    }
+    const replyTo = safeText(record.envelope.replyTo);
+    if (!replyTo) {
+      continue;
+    }
+
+    for (let j = idx - 1; j >= 0; j -= 1) {
+      const request = state.log[j];
+      if (!request || request.direction !== "ui->host" || !isPlainObject(request.envelope)) {
+        continue;
+      }
+      if (request.envelope.type !== "ai.request") {
+        continue;
+      }
+      if (safeText(request.envelope.messageId) !== replyTo) {
+        continue;
+      }
+      return { requestRecord: request, responseRecord: record };
+    }
+  }
+
+  return null;
+}
+
+function getSelectedAiMockRecord() {
+  const selectedId = safeText(state.aiMock.selectedId);
+  if (!selectedId) {
+    return null;
+  }
+  return state.aiMock.records.find((record) => record && record.id === selectedId) || null;
+}
+
+function setAiMockLastStatus(text) {
+  state.aiMock.lastStatus = safeText(text) || "-";
+  updateAiMockStatusLine();
+}
+
+function updateAiMockStatusLine() {
+  if (!elements.aiMockStatus) {
+    return;
+  }
+  const editorError = safeText(state.aiMock.editorError);
+  elements.aiMockStatus.textContent = editorError ? `editor: ${editorError}` : safeText(state.aiMock.lastStatus) || "-";
+}
+
+function updateAiMockModeHint() {
+  if (!elements.aiMockModeHint) {
+    return;
+  }
+
+  const mode = normalizeAiMockMode(state.aiMock.mode) || "demo";
+  const count = Array.isArray(state.aiMock.records) ? state.aiMock.records.length : 0;
+
+  if (mode === "demo") {
+    elements.aiMockModeHint.textContent = `demo：本地返回 demo 结果（${count} recordings）。`;
+    return;
+  }
+
+  if (mode === "replay") {
+    elements.aiMockModeHint.textContent = `replay：命中 recording 才会返回；未命中会返回 bridge.error（${count} recordings）。`;
+    return;
+  }
+
+  const remoteMode = normalizeRemoteAttachMode(state.remoteAttach?.mode) || "observe";
+  const connected = state.remoteAttach?.connected === true;
+  const bridgeOn = remoteMode === "bridge" || remoteMode === "remote-host";
+  const readiness = connected && bridgeOn ? "ready" : "not-ready";
+  elements.aiMockModeHint.textContent =
+    `real：不走本地 mock，等待远端宿主回包（Remote Attach mode=bridge/remote-host + connected）。当前=${readiness}。`;
+}
+
+function updateAiMockEditorButtons() {
+  const selected = Boolean(getSelectedAiMockRecord());
+  const dirty = state.aiMock.editorDirty === true;
+  const hasError = Boolean(safeText(state.aiMock.editorError));
+
+  if (elements.aiMockDeleteSelectedButton) {
+    elements.aiMockDeleteSelectedButton.disabled = !selected;
+  }
+  if (elements.aiMockSaveEditButton) {
+    elements.aiMockSaveEditButton.disabled = !selected || !dirty || hasError;
+  }
+  if (elements.aiMockResetEditButton) {
+    elements.aiMockResetEditButton.disabled = !selected || !dirty;
+  }
+
+  updateAiMockStatusLine();
+}
+
+function updateAiMockSaveLastAvailability() {
+  if (!elements.aiMockSaveLastButton) {
+    return;
+  }
+  const pair = findLatestAiRequestResponsePair();
+  elements.aiMockSaveLastButton.disabled = !pair;
+}
+
+function selectAiMockRecord(recordId, { allowDiscard = true } = {}) {
+  const wanted = safeText(recordId);
+  if (allowDiscard && state.aiMock.editorDirty === true) {
+    const ok = confirm("当前 recording 有未保存修改，切换会丢失。是否继续？");
+    if (!ok) {
+      return;
+    }
+  }
+
+  state.aiMock.selectedId = wanted || null;
+  state.aiMock.editorDirty = false;
+  state.aiMock.editorError = null;
+
+  const record = getSelectedAiMockRecord();
+  if (elements.aiMockEditor) {
+    elements.aiMockEditor.value = record ? prettyJson(record.output) : "";
+  }
+
+  renderAiMockList();
+  updateAiMockEditorButtons();
+}
+
+function renderAiMockList() {
+  if (!elements.aiMockList) {
+    return;
+  }
+
+  const selectedId = safeText(state.aiMock.selectedId);
+  elements.aiMockList.textContent = "";
+  const fragment = document.createDocumentFragment();
+
+  state.aiMock.records.forEach((record) => {
+    if (!record) {
+      return;
+    }
+
+    const id = safeText(record.id);
+    if (!id) {
+      return;
+    }
+
+    const taskTitle = safeText(record.taskTitle) || "(no task.title)";
+    const previewLine = safeText(record.basePreview).replaceAll("\r\n", "\n").split("\n")[0];
+    const keyLabel = previewLine ? `${taskTitle} · ${previewLine}` : taskTitle;
+
+    const at = Number.isFinite(record.updatedAtEpochMs) ? record.updatedAtEpochMs : record.createdAtEpochMs;
+    const timestamp = Number.isFinite(at) ? new Date(at).toISOString().slice(0, 19).replace("T", " ") : "-";
+    const metaParts = [safeText(record.output?.type) || "-", safeText(record.responseType) || "-", timestamp].filter(Boolean);
+
+    const item = document.createElement("div");
+    item.className = ["ai-mock-item", selectedId === id ? "ai-mock-item--selected" : ""].filter(Boolean).join(" ");
+    item.dataset.id = id;
+    item.innerHTML = `
+      <div class="key">${escapeHtml(keyLabel)}</div>
+      <div class="meta">${escapeHtml(metaParts.join(" · "))}</div>
+    `;
+    item.addEventListener("click", () => selectAiMockRecord(id));
+    fragment.appendChild(item);
+  });
+
+  elements.aiMockList.appendChild(fragment);
+
+  const selected = getSelectedAiMockRecord();
+  if (!selected) {
+    state.aiMock.selectedId = null;
+    if (elements.aiMockEditor) {
+      elements.aiMockEditor.value = "";
+    }
+    state.aiMock.editorDirty = false;
+    state.aiMock.editorError = null;
+  }
+
+  updateAiMockEditorButtons();
+}
+
+function parseJsonOrError(text) {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (error) {
+    return { ok: false, value: null, error };
+  }
+}
+
+function validateAiMockEditorValue(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) {
+    return { ok: false, output: null, error: "empty" };
+  }
+  const parsed = parseJsonOrError(text);
+  if (!parsed.ok) {
+    return { ok: false, output: null, error: "invalid JSON" };
+  }
+
+  const output = normalizeAiMockOutput(parsed.value);
+  if (!output) {
+    return { ok: false, output: null, error: 'expected {"type":"text","text":...} or {"type":"json","json":...}' };
+  }
+
+  return { ok: true, output, error: null };
+}
+
+function resetAiMockEditorEdits() {
+  const record = getSelectedAiMockRecord();
+  if (!record || !elements.aiMockEditor) {
+    return;
+  }
+  state.aiMock.editorDirty = false;
+  state.aiMock.editorError = null;
+  elements.aiMockEditor.value = prettyJson(record.output);
+  updateAiMockEditorButtons();
+}
+
+function saveAiMockEditorEdits() {
+  const record = getSelectedAiMockRecord();
+  if (!record || !elements.aiMockEditor) {
+    return;
+  }
+
+  const validation = validateAiMockEditorValue(elements.aiMockEditor.value);
+  if (!validation.ok) {
+    state.aiMock.editorError = validation.error;
+    updateAiMockEditorButtons();
+    return;
+  }
+
+  const updatedAtEpochMs = Date.now();
+  const nextRecord = {
+    ...record,
+    output: validation.output,
+    updatedAtEpochMs
+  };
+
+  const nextRecords = [nextRecord, ...state.aiMock.records.filter((item) => item && item.key !== record.key)];
+  state.aiMock.records = normalizeAiMockRecords(nextRecords);
+  persistAiMockRecords(state.aiMock.records);
+
+  state.aiMock.selectedId = nextRecord.id;
+  state.aiMock.editorDirty = false;
+  state.aiMock.editorError = null;
+  elements.aiMockEditor.value = prettyJson(nextRecord.output);
+  setAiMockLastStatus("saved recording edits");
+
+  renderAiMockList();
+}
+
+function deleteSelectedAiMockRecord() {
+  const record = getSelectedAiMockRecord();
+  if (!record) {
+    return;
+  }
+  const ok = confirm(`删除 recording？\n\n${record.taskTitle || "(no task.title)"}\n${record.key}`);
+  if (!ok) {
+    return;
+  }
+
+  state.aiMock.records = state.aiMock.records.filter((item) => item && item.key !== record.key);
+  persistAiMockRecords(state.aiMock.records);
+
+  state.aiMock.selectedId = null;
+  state.aiMock.editorDirty = false;
+  state.aiMock.editorError = null;
+  if (elements.aiMockEditor) {
+    elements.aiMockEditor.value = "";
+  }
+
+  setAiMockLastStatus("deleted recording");
+  renderAiMockList();
+  updateAiMockSaveLastAvailability();
+}
+
+function saveLastAiMockFromLog() {
+  const pair = findLatestAiRequestResponsePair();
+  if (!pair) {
+    alert("未找到最近的 ai.request/ai.response。");
+    return;
+  }
+
+  const requestPayload = pair.requestRecord?.envelope?.payload;
+  const responsePayload = pair.responseRecord?.envelope?.payload;
+  const match = buildAiMockMatchInfo(requestPayload);
+  const output = normalizeAiMockOutput(responsePayload?.output);
+  if (!output) {
+    alert("ai.response.output 不是可录制的格式。");
+    return;
+  }
+
+  const now = Date.now();
+  const existing = state.aiMock.records.find((item) => item && item.key === match.key) || null;
+  const record = normalizeAiMockRecord({
+    id: existing?.id || nextId("ai-mock"),
+    key: match.key,
+    taskTitle: match.taskTitle,
+    responseType: match.responseType,
+    basePreview: match.basePreview,
+    createdAtEpochMs: existing?.createdAtEpochMs || now,
+    updatedAtEpochMs: now,
+    output
+  });
+  if (!record) {
+    alert("recording 生成失败。");
+    return;
+  }
+
+  state.aiMock.records = normalizeAiMockRecords([record, ...state.aiMock.records.filter((item) => item && item.key !== record.key)]);
+  persistAiMockRecords(state.aiMock.records);
+
+  state.aiMock.selectedId = record.id;
+  state.aiMock.editorDirty = false;
+  state.aiMock.editorError = null;
+  if (elements.aiMockEditor) {
+    elements.aiMockEditor.value = prettyJson(record.output);
+  }
+
+  setAiMockLastStatus(`saved last result (${record.key})`);
+  renderAiMockList();
+  updateAiMockSaveLastAvailability();
+}
+
+async function exportAiMockRecords() {
+  const kitId = state.kitId || "workspace";
+  const filename = `kitstudio-ai-mock-${kitId}-${formatFileTimestamp()}.json`;
+  await saveJsonFile(filename, {
+    kind: AI_MOCK_EXPORT_KIND,
+    version: AI_MOCK_EXPORT_VERSION,
+    exportedAt: nowIso(),
+    kitId: state.kitId,
+    records: state.aiMock.records
+  });
+}
+
+async function importAiMockFromFile(file) {
+  const text = await file.text();
+  const snapshot = safeJsonParse(text, null);
+  if (!snapshot || typeof snapshot !== "object") {
+    throw new Error("Invalid JSON.");
+  }
+  if (snapshot.kind !== AI_MOCK_EXPORT_KIND || snapshot.version !== AI_MOCK_EXPORT_VERSION) {
+    throw new Error("Unsupported AI mock export format.");
+  }
+
+  const imported = normalizeAiMockRecords(snapshot.records);
+  if (!imported.length) {
+    throw new Error("No valid records.");
+  }
+
+  const merged = normalizeAiMockRecords([...imported, ...state.aiMock.records]);
+  state.aiMock.records = merged;
+  persistAiMockRecords(merged);
+  setAiMockLastStatus(`imported ${imported.length} recording(s)`);
+  renderAiMockList();
+  updateAiMockSaveLastAvailability();
+}
+
+function initAiMockControls() {
+  if (!elements.aiMockModeSelect) {
+    return;
+  }
+
+  state.aiMock.mode = getAiMockModePreference();
+  state.aiMock.records = getAiMockRecordsPreference();
+
+  elements.aiMockModeSelect.value = normalizeAiMockMode(state.aiMock.mode) || "demo";
+  updateAiMockModeHint();
+  updateAiMockSaveLastAvailability();
+  renderAiMockList();
+  updateAiMockStatusLine();
+
+  elements.aiMockModeSelect.addEventListener("change", () => {
+    state.aiMock.mode = normalizeAiMockMode(elements.aiMockModeSelect.value) || "demo";
+    persistAiMockMode(state.aiMock.mode);
+    updateAiMockModeHint();
+    setAiMockLastStatus(`mode=${state.aiMock.mode}`);
+  });
+
+  elements.aiMockSaveLastButton?.addEventListener("click", () => saveLastAiMockFromLog());
+  elements.aiMockDeleteSelectedButton?.addEventListener("click", () => deleteSelectedAiMockRecord());
+  elements.aiMockExportButton?.addEventListener("click", () => void exportAiMockRecords());
+  elements.aiMockImportButton?.addEventListener("click", () => elements.aiMockImportFile?.click());
+  elements.aiMockImportFile?.addEventListener("change", async () => {
+    const file = elements.aiMockImportFile.files && elements.aiMockImportFile.files[0];
+    elements.aiMockImportFile.value = "";
+    if (!file) {
+      return;
+    }
+    try {
+      await importAiMockFromFile(file);
+    } catch (error) {
+      console.error(error);
+      alert(`导入失败：${String(error?.message || error)}`);
+    }
+  });
+
+  elements.aiMockSaveEditButton?.addEventListener("click", () => saveAiMockEditorEdits());
+  elements.aiMockResetEditButton?.addEventListener("click", () => resetAiMockEditorEdits());
+  elements.aiMockEditor?.addEventListener("input", () => {
+    state.aiMock.editorDirty = true;
+    const validation = validateAiMockEditorValue(elements.aiMockEditor.value);
+    state.aiMock.editorError = validation.ok ? null : validation.error;
+    updateAiMockEditorButtons();
+  });
 }
 
 async function uploadFileToFilestore(file) {
@@ -6160,6 +6790,64 @@ function handleUiEnvelope(envelope) {
         return;
       }
 
+      const mockMode = normalizeAiMockMode(state.aiMock?.mode) || "demo";
+      const match = buildAiMockMatchInfo(payload);
+
+      if (mockMode === "replay") {
+        const record = state.aiMock.records.find((item) => item && item.key === match.key) || null;
+        if (!record) {
+          setAiMockLastStatus(`replay miss (${match.key})`);
+          bridgeError({
+            replyTo: envelope.messageId,
+            code: "ai_mock_miss",
+            message:
+              "AI mock replay miss: no recording matched this ai.request.\n\n" +
+              "Open DevTools -> AI, then run the request once, and click \"保存最近结果\".",
+            retryable: false,
+            details: { key: match.key, responseType: match.responseType, taskTitle: match.taskTitle }
+          });
+          return;
+        }
+
+        setAiMockLastStatus(`replay hit (${match.key})`);
+        postToKit(
+          buildHostEnvelope(
+            "ai.response",
+            {
+              status: "succeeded",
+              requestContext: { ...state.context },
+              output: cloneJson(record.output)
+            },
+            { replyTo: envelope.messageId }
+          ),
+          { logMeta: { origin: "ai:replay" } }
+        );
+        return;
+      }
+
+      if (mockMode === "real") {
+        const remoteMode = normalizeRemoteAttachMode(state.remoteAttach?.mode) || "observe";
+        const connected = state.remoteAttach?.connected === true;
+        const bridgeOn = remoteMode === "bridge" || remoteMode === "remote-host";
+
+        if (connected && bridgeOn) {
+          setAiMockLastStatus("real: waiting for remote host (no local response)");
+          return;
+        }
+
+        setAiMockLastStatus("real mode not ready (needs Remote Attach bridge/remote-host + connected)");
+        bridgeError({
+          replyTo: envelope.messageId,
+          code: "ai_real_mode_not_ready",
+          message:
+            "AI mock real mode requires Remote Attach in bridge/remote-host mode and connected.\n\n" +
+            "Tip: switch Remote Attach mode to \"remote-host\" (or \"bridge\") and connect to a real host.",
+          retryable: false,
+          details: { remoteMode, connected }
+        });
+        return;
+      }
+
       const responseType = safeText(payload?.response?.type).toLowerCase();
       const wantsText =
         responseType === "text" || responseType === "plain-text" || responseType === "markdown" || responseType === "string";
@@ -6174,7 +6862,8 @@ function handleUiEnvelope(envelope) {
               output: { type: "text", text }
             },
             { replyTo: envelope.messageId }
-          )
+          ),
+          { logMeta: { origin: "ai:demo" } }
         );
         return;
       }
@@ -6198,7 +6887,8 @@ function handleUiEnvelope(envelope) {
             output: { type: "json", json: { candidates } }
           },
           { replyTo: envelope.messageId }
-        )
+        ),
+        { logMeta: { origin: "ai:demo" } }
       );
       return;
     }
@@ -6362,6 +7052,7 @@ async function bootstrap() {
   initKeyboardMockControls();
   initRemoteAttachControls();
   initPackagesControls();
+  initAiMockControls();
   void refreshKitPackages();
   void refreshHealthMeta();
 

@@ -1225,37 +1225,6 @@ body {
   gap: 0.25rem;
 }
 
-.left-shelf {
-  position: sticky;
-  top: 0px;
-  z-index: 30;
-}
-
-.left-shelf__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.left-shelf__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.left-shelf__title {
-  font-size: 0.75rem;
-  line-height: 1rem;
-  font-weight: 600;
-}
-
-.left-shelf__tab {
-  padding-left: 0.625rem;
-  padding-right: 0.625rem;
-}
-
 .pill-row {
   display: flex;
   flex-wrap: wrap;
@@ -1653,7 +1622,8 @@ body {
 .storage,
   .network,
   .files,
-  .tasks {
+  .tasks,
+  .ai-mock {
   display: grid;
   min-height: 0px;
   flex: 1 1 0%;
@@ -1671,7 +1641,8 @@ body {
 .storage,
   .network,
   .files,
-  .tasks {
+  .tasks,
+  .ai-mock {
   grid-template-rows: 1fr 260px;
 }
 
@@ -1687,11 +1658,19 @@ body {
 .storage-list,
   .network-list,
   .files-list,
-  .tasks-list {
+  .tasks-list,
+  .ai-mock-list {
   overflow: auto;
   border-radius: var(--radius);
   border-width: 1px;
   background-color: hsl(var(--muted) / 0.3);
+}
+
+.ai-mock-details {
+  display: flex;
+  min-height: 0px;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
 .network-details,
@@ -1711,7 +1690,8 @@ body {
 .storage-item,
   .network-item,
   .files-item,
-  .tasks-item {
+  .tasks-item,
+  .ai-mock-item {
   display: grid;
   cursor: pointer;
   gap: 0.75rem;
@@ -1729,14 +1709,16 @@ body {
 .storage-item:hover,
   .network-item:hover,
   .files-item:hover,
-  .tasks-item:hover {
+  .tasks-item:hover,
+  .ai-mock-item:hover {
   background-color: hsl(var(--accent) / 0.2);
 }
 
 .storage-item--selected,
   .network-item--selected,
   .files-item--selected,
-  .tasks-item--selected {
+  .tasks-item--selected,
+  .ai-mock-item--selected {
   background-color: hsl(var(--accent) / 0.3);
   box-shadow: inset 2px 0 0 0 hsl(var(--ring));
 }
@@ -1744,7 +1726,8 @@ body {
 .storage-item .key,
   .network-item .key,
   .files-item .key,
-  .tasks-item .key {
+  .tasks-item .key,
+  .ai-mock-item .key {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1753,7 +1736,8 @@ body {
 .storage-item .\!key,
   .network-item .\!key,
   .files-item .\!key,
-  .tasks-item .\!key {
+  .tasks-item .\!key,
+  .ai-mock-item .\!key {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1762,7 +1746,8 @@ body {
 .storage-item .meta,
   .network-item .meta,
   .files-item .meta,
-  .tasks-item .meta {
+  .tasks-item .meta,
+  .ai-mock-item .meta {
   white-space: nowrap;
   text-align: right;
   color: hsl(var(--muted-foreground));
@@ -1820,6 +1805,14 @@ body {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+.\!visible {
+  visibility: visible !important;
+}
+
+.visible {
+  visibility: visible;
 }
 
 .fixed {
@@ -1882,6 +1875,10 @@ body {
   max-height: 220px;
 }
 
+.min-h-0 {
+  min-height: 0px;
+}
+
 .min-h-\[120px\] {
   min-height: 120px;
 }
@@ -1912,6 +1909,10 @@ body {
 
 .flex-1 {
   flex: 1 1 0%;
+}
+
+.resize-none {
+  resize: none;
 }
 
 .resize-y {

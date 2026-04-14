@@ -664,7 +664,7 @@
           <div class="card-header">
             <div class="card-title">
               <h2>DevTools</h2>
-              <div class="muted">Inspector / Storage / Network / Files / Tasks</div>
+              <div class="muted">Inspector / Storage / Network / Files / Tasks / AI</div>
             </div>
             <div class="tabs" role="tablist" aria-label="KitStudio DevTools Panels">
               <button id="tab-inspector" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-inspector" data-panel="inspector">Inspector</button>
@@ -672,6 +672,7 @@
               <button id="tab-network" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-network" data-panel="network">Network</button>
               <button id="tab-files" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-files" data-panel="files">Files</button>
               <button id="tab-tasks" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-tasks" data-panel="tasks">Tasks</button>
+              <button id="tab-ai" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-ai" data-panel="ai">AI</button>
             </div>
           </div>
 
@@ -878,6 +879,86 @@
             <div class="tasks">
               <div class="tasks-list" id="tasksList" role="listbox" aria-label="Tasks"></div>
               <pre class="tasks-details" id="tasksDetails">{}</pre>
+            </div>
+          </div>
+
+          <div id="panel-ai" class="panel" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
+            <div class="row row--tight flex-wrap">
+              <label class="inline">
+                <span class="muted">Mode</span>
+                <select
+                  id="aiMockModeSelect"
+                  class="h-8 w-auto rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label="AI mock mode"
+                >
+                  <option value="demo">demo</option>
+                  <option value="replay">replay</option>
+                  <option value="real">real</option>
+                </select>
+              </label>
+              <button
+                id="aiMockSaveLastButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                disabled
+              >
+                保存最近结果
+              </button>
+              <button
+                id="aiMockDeleteSelectedButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                disabled
+              >
+                删除所选
+              </button>
+              <button
+                id="aiMockExportButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                导出
+              </button>
+              <button
+                id="aiMockImportButton"
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+              >
+                导入
+              </button>
+              <input id="aiMockImportFile" type="file" accept="application/json" hidden />
+            </div>
+            <div id="aiMockModeHint" class="hint">-</div>
+            <div class="ai-mock">
+              <div class="ai-mock-list" id="aiMockList" role="listbox" aria-label="AI recordings"></div>
+              <div class="ai-mock-details">
+                <div class="row row--tight flex-wrap">
+                  <button
+                    id="aiMockSaveEditButton"
+                    type="button"
+                    class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                    disabled
+                  >
+                    保存修改
+                  </button>
+                  <button
+                    id="aiMockResetEditButton"
+                    type="button"
+                    class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                    disabled
+                  >
+                    重置
+                  </button>
+                  <div class="flex-1"></div>
+                  <div id="aiMockStatus" class="hint mono">-</div>
+                </div>
+                <textarea
+                  id="aiMockEditor"
+                  class="flex min-h-0 w-full flex-1 rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-none"
+                  placeholder="选择一条录制记录后可编辑 output.text / output.json（JSON）。"
+                  spellcheck="false"
+                ></textarea>
+              </div>
             </div>
           </div>
         </article>

@@ -1,5 +1,36 @@
 # KitStudio Progress
 
+## 2026-04-14
+
+### AI Request 可控录制 / 编辑 / 回放
+
+- 目标：把本地 AI mock 从“宿主随手吐 demo”收紧成开发者可控的 `ai.request` 调试工作流，同时避免把普通请求和复杂网络层一起卷进去。
+- 结果：
+  - DevTools 新增 `AI` 面板，支持 `demo / replay / real` 三种模式。
+  - `replay` 只作用于 `ai.request`，普通 `network.fetch / files.* / tasks.* / kits.*` 继续走原有 Host Simulator / Fixture 链路，不做全局网络层劫持。
+  - 录制逻辑改为从 Inspector log 中提取最近一组 `ai.request -> ai.response`，保存为本地 recording。
+  - recording 支持在面板里直接编辑 `output.text / output.json`，并支持导入 / 导出。
+  - 工作区导出现在会带上 `aiMock.mode + records`，导入后可直接恢复当前 AI 开发状态。
+  - `replay` 改为按请求签名命中：基于 `response.type + route.kind + task.title + systemPrompt + source text` 计算 key，而不是按“第几个请求”排队猜测，因此并发下不会因为顺序漂移串线。
+  - `real` 模式只对 `ai.request` 停止本地响应；推荐配合 `Remote Attach = bridge` 使用，这样普通请求仍然本地处理，只把 AI 交给远端宿主。
+  - 现有 `Fixture` 仍可做整段会话回放，但对 `ai.request` 明确让位给 `AI` 面板，避免两套机制互相抢控制权。
+
+### 本次采用的设计准则
+
+- Scope control：不把 AI mock 问题升级成“全局网络层接管”问题，避免把普通请求也变成黑盒。
+- Determinism：回放按请求内容命中，不按时间顺序和队列位置猜。
+- Progressive control：先提供稳定的 `demo / replay / real` 闭环，再考虑更复杂的场景选择和多版本样例。
+- Explainability：当前模式、命中来源、录制资产都在 UI 中显式可见，而不是隐式 fallback。
+
+### 入口文件
+
+- `web/index.html`
+- `web/app.js`
+- `web/styles.src.css`
+- `web/styles.css`
+- `docs/ARCHITECTURE.md`
+- `TODO.md`
+
 ## 2026-04-08
 
 ### Host Input + UI 收敛

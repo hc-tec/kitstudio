@@ -716,7 +716,8 @@
   .storage,
   .network,
   .files,
-  .tasks {
+  .tasks,
+  .ai-mock {
     @apply grid flex-1 min-h-0 gap-3;
     grid-template-rows: 1fr 260px;
   }
@@ -728,8 +729,13 @@
   .storage-list,
   .network-list,
   .files-list,
-  .tasks-list {
+  .tasks-list,
+  .ai-mock-list {
     @apply overflow-auto rounded-lg border bg-muted/30;
+  }
+
+  .ai-mock-details {
+    @apply flex flex-col gap-2 min-h-0;
   }
 
   .network-details,
@@ -741,7 +747,8 @@
   .storage-item,
   .network-item,
   .files-item,
-  .tasks-item {
+  .tasks-item,
+  .ai-mock-item {
     @apply grid gap-3 border-b px-3 py-2 font-mono text-xs cursor-pointer;
     grid-template-columns: 1fr 110px;
   }
@@ -749,14 +756,16 @@
   .storage-item:hover,
   .network-item:hover,
   .files-item:hover,
-  .tasks-item:hover {
+  .tasks-item:hover,
+  .ai-mock-item:hover {
     @apply bg-accent/20;
   }
 
   .storage-item--selected,
   .network-item--selected,
   .files-item--selected,
-  .tasks-item--selected {
+  .tasks-item--selected,
+  .ai-mock-item--selected {
     @apply bg-accent/30;
     box-shadow: inset 2px 0 0 0 hsl(var(--ring));
   }
@@ -764,14 +773,16 @@
   .storage-item .key,
   .network-item .key,
   .files-item .key,
-  .tasks-item .key {
+  .tasks-item .key,
+  .ai-mock-item .key {
     @apply truncate;
   }
 
   .storage-item .meta,
   .network-item .meta,
   .files-item .meta,
-  .tasks-item .meta {
+  .tasks-item .meta,
+  .ai-mock-item .meta {
     @apply text-muted-foreground text-right whitespace-nowrap;
   }
 

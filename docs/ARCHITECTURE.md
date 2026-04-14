@@ -31,6 +31,11 @@
   - `response.type = "text"`：返回 `output.type = "text"`（用于正文类预览）
     - 会优先从 `messages` / `prompt` 里提取 `原文：...` 等提示后的正文，避免把“指令+原文”整段回传给 kit。
     - 当 `task.title/systemPrompt/prompt` 包含“纠错/最小必要/校对”等关键词时，返回更保守的 minimal-edit demo（避免被纠错类 kit 的边界守卫判定为改写）。
+  - DevTools `AI` 面板支持 `demo / replay / real`：
+    - `demo`：继续使用本地 demo 生成。
+    - `replay`：按 `response.type + route.kind + task.title + systemPrompt + source text` 计算请求签名并命中本地 recording。
+    - `real`：本地不再响应 `ai.request`，等待 Remote Attach 远端宿主回包；推荐配合 `bridge`，这样只有 AI 请求走远端，普通请求仍由本地 Host Simulator 处理。
+  - 该能力只接管 `ai.request`，不接管普通 `network.fetch/files/tasks/...` 请求。
 - `ai.agent.list/run` → `ai.agent.list.result` / `ai.agent.run.result`（本地 stub）
 - `panel.state.update` → `panel.state.ack`
 - `network.fetch` → `network.fetch.result`（Node 代理）
@@ -55,6 +60,7 @@ FileStore 默认落盘在：`TODO/ime-research/repos/kit-studio/.kitstudio-data/
 
 - 会话可导出/导入（context/permissions/storage/envelopes）
 - 导入后可开启 Fixture 模式：用历史 host→ui 记录作为模板响应，并按 `messageId/replyTo` 重建 request→response 队列，驱动 UI 的 pending requests
+- `Fixture` 继续用于“整段会话回放”；当请求类型为 `ai.request` 时，显式让位给 `AI` 面板，避免会话回放和 AI request replay 抢同一条请求的控制权
 
 ## 下一步（Phase 2）
 

@@ -2,7 +2,7 @@
 
 > 编码：UTF-8  
 > 创建时间：2026-03-30T00:00:00+08:00  
-> 更新时间：2026-04-09T00:37:00+08:00
+> 更新时间：2026-04-14T12:58:00+08:00
 
 ## Phase 0（已落地：能跑 + 能抓包 + 能模拟宿主）
 
@@ -38,6 +38,12 @@
   - [x] `files.pick`：桌面文件选择 + FileStore（`bodyRef.fileId`）
 - [x] Tasks 面板：
   - [x] `task.update` / `tasks.sync` / `task.cancel` 可视化 + 可取消 `network.fetch`
+- [x] AI 面板（AI request 级别控制，而不是全局网络劫持）：
+  - [x] `demo / replay / real` 三种模式
+  - [x] 只接管 `ai.request`，普通 `network.fetch/files/...` 继续走原链路
+  - [x] 录制最近一次 `ai.request -> ai.response`
+  - [x] 录制结果支持编辑 / 导入 / 导出 / 工作区持久化
+  - [x] `replay` 按请求签名命中，不依赖“第几个请求”，并发时不靠队列猜测
 - [x] 端到端测试（agent-browser）：基于 `vercel-labs/agent-browser` 覆盖核心 UI/功能的“视觉 E2E”（脚本：`scripts/e2e.ps1`）
   - `file-upload-lab`：`settings.open` / `storage.get/set` / `files.pick` / `network.fetch bodyRef`（`/api/e2e/echo`）
   - `task.cancel`：慢 `network.fetch`（`/api/e2e/delay`）→ canceled（kit 内「取消任务」按钮触发）
