@@ -661,18 +661,104 @@
 
       <section class="pane pane--right">
         <article class="card card--log">
-          <div class="card-header">
+          <div class="card-header card-header--stack">
             <div class="card-title">
               <h2>DevTools</h2>
-              <div class="muted">Inspector / Storage / Network / Files / Tasks / AI</div>
+              <div class="muted">Inspector / Storage / AI + Host Tools</div>
             </div>
-            <div class="tabs" role="tablist" aria-label="KitStudio DevTools Panels">
-              <button id="tab-inspector" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-inspector" data-panel="inspector">Inspector</button>
-              <button id="tab-storage" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-storage" data-panel="storage">Storage</button>
-              <button id="tab-network" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-network" data-panel="network">Network</button>
-              <button id="tab-files" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-files" data-panel="files">Files</button>
-              <button id="tab-tasks" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-tasks" data-panel="tasks">Tasks</button>
-              <button id="tab-ai" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-ai" data-panel="ai">AI</button>
+            <div class="devtools-nav">
+              <div class="tabs" role="tablist" aria-label="KitStudio DevTools Panels">
+                <button
+                  id="tab-inspector"
+                  class="tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="panel-inspector"
+                  data-panel="inspector"
+                  data-panel-group="core"
+                >
+                  Inspector
+                </button>
+                <button
+                  id="tab-storage"
+                  class="tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="panel-storage"
+                  data-panel="storage"
+                  data-panel-group="core"
+                >
+                  Storage
+                </button>
+                <button
+                  id="tab-ai"
+                  class="tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="panel-ai"
+                  data-panel="ai"
+                  data-panel-group="core"
+                >
+                  AI
+                </button>
+                <button
+                  id="hostToolsToggleButton"
+                  class="tool-toggle"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="hostToolsBar"
+                >
+                  <span>Host Tools</span>
+                  <span id="hostToolsToggleMeta" class="tab-badge" hidden>0</span>
+                </button>
+              </div>
+              <div id="hostToolsBar" class="devtools-tools" hidden>
+                <div class="devtools-tools__eyebrow">On demand</div>
+                <div class="tabs tabs--tools" role="tablist" aria-label="KitStudio Host Tools Panels">
+                  <button
+                    id="tab-network"
+                    class="tab tab--tool"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="panel-network"
+                    data-panel="network"
+                    data-panel-group="tool"
+                  >
+                    <span>Network</span>
+                    <span id="tabNetworkCount" class="tab-badge" hidden>0</span>
+                  </button>
+                  <button
+                    id="tab-files"
+                    class="tab tab--tool"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="panel-files"
+                    data-panel="files"
+                    data-panel-group="tool"
+                  >
+                    <span>Files</span>
+                    <span id="tabFilesCount" class="tab-badge" hidden>0</span>
+                  </button>
+                  <button
+                    id="tab-tasks"
+                    class="tab tab--tool"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="panel-tasks"
+                    data-panel="tasks"
+                    data-panel-group="tool"
+                  >
+                    <span>Tasks</span>
+                    <span id="tabTasksCount" class="tab-badge" hidden>0</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 

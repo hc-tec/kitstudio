@@ -525,6 +525,10 @@
     @apply flex items-center flex-wrap gap-2;
   }
 
+  .devtools-nav {
+    @apply flex flex-col gap-2 w-full;
+  }
+
   .tab {
     @apply inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium bg-muted text-muted-foreground transition-colors;
   }
@@ -535,6 +539,43 @@
 
   .tab[aria-selected="true"] {
     @apply bg-background text-foreground shadow-sm;
+  }
+
+  .tabs--tools {
+    @apply gap-1.5;
+  }
+
+  .tab--tool {
+    @apply bg-transparent border border-transparent;
+  }
+
+  .tab--tool[aria-selected="true"] {
+    @apply border-input bg-background;
+  }
+
+  .tool-toggle {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border border-dashed border-input px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors;
+  }
+
+  .tool-toggle:hover {
+    @apply border-input bg-accent/20 text-foreground;
+  }
+
+  .tool-toggle[aria-expanded="true"] {
+    @apply border-input bg-accent/20 text-foreground;
+  }
+
+  .tab-badge {
+    @apply inline-flex min-w-5 items-center justify-center rounded-md bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground shadow-sm;
+    line-height: 1;
+  }
+
+  .devtools-tools {
+    @apply flex items-center gap-3 flex-wrap rounded-md border border-dashed border-input/80 bg-muted/20 px-2.5 py-2;
+  }
+
+  .devtools-tools__eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
   }
 
   .panel {

@@ -61,6 +61,7 @@
 - [x] Host Input / DevTools UX 收敛：
   - [x] 顶栏把低频“导入/导出/清空日志”收进工作区工具菜单，减少首屏噪音
   - [x] 左侧重组为 `Workspace` + `Host Input Lab` + 折叠的高级区（Permissions / Context / Packages / Remote Attach）
+  - [x] DevTools 顶部只保留核心入口（`Inspector / Storage / AI`）；低频的 `Network / Files / Tasks` 下沉为按需展开的 `Host Tools`
   - [x] `targetInput` 变成可观测宿主输入：focus/blur/input/select/Enter 都会更新状态，并把关键事件作为 `host.state.update` 打到 Inspector
   - [x] `composer` 状态、observe/intercept 开关、网络能力在首屏做摘要，不再要求开发者翻日志猜当前宿主状态
   - 涉及文件：`web/index.html`、`web/app.js`、`web/styles.src.css`、`web/styles.css`、`PROGRESS.md`

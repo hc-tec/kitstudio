@@ -2,6 +2,15 @@
 
 ## 2026-04-14
 
+### DevTools 导航减噪
+
+- 目标：把 `Network / Files / Tasks` 从默认一级导航里降下来，避免低频宿主工具和高频核心调试入口抢第一排。
+- 结果：
+  - DevTools 顶部现在只保留 `Inspector / Storage / AI` 作为核心入口。
+  - `Network / Files / Tasks` 改为 `Host Tools` 按需展开；默认收起，只有手动展开或当前正在查看工具面板时才展开。
+  - `Host Tools` 会给出总计数，`Network / Files / Tasks` 各自也会带记录数 badge，低频时不占位，有事时也不至于完全藏起来。
+  - 切回核心面板时，工具带会自动收起，避免调试器长期停留在“工具全展开”的噪音状态。
+
 ### AI Request 可控录制 / 编辑 / 回放
 
 - 目标：把本地 AI mock 从“宿主随手吐 demo”收紧成开发者可控的 `ai.request` 调试工作流，同时避免把普通请求和复杂网络层一起卷进去。

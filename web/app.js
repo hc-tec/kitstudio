@@ -75,6 +75,12 @@ const elements = {
   composerPreview: document.getElementById("composerPreview"),
   simulateBindingInvokeButton: document.getElementById("simulateBindingInvokeButton"),
   simulateImeIntentButton: document.getElementById("simulateImeIntentButton"),
+  hostToolsToggleButton: document.getElementById("hostToolsToggleButton"),
+  hostToolsToggleMeta: document.getElementById("hostToolsToggleMeta"),
+  hostToolsBar: document.getElementById("hostToolsBar"),
+  tabNetworkCount: document.getElementById("tabNetworkCount"),
+  tabFilesCount: document.getElementById("tabFilesCount"),
+  tabTasksCount: document.getElementById("tabTasksCount"),
   tabs: [...document.querySelectorAll(".tab[data-panel]")],
   panels: [...document.querySelectorAll(".panel[data-panel]")],
   logFilterInput: document.getElementById("logFilterInput"),
@@ -145,6 +151,7 @@ const AI_MOCK_RECORDS_STORAGE_KEY = "kitstudio.aiMock.records";
 const AI_MOCK_EXPORT_KIND = "kitstudio.ai-mock";
 const AI_MOCK_EXPORT_VERSION = 1;
 const MAX_AI_MOCK_RECORDS = 50;
+const TOOL_PANELS = new Set(["network", "files", "tasks"]);
 
 function nowIso() {
   return new Date().toISOString();
@@ -2072,6 +2079,7 @@ function getActiveStorage() {
 
 const state = {
   activePanel: "inspector",
+  toolPanelsExpanded: false,
   leftPaneGroup: "core",
   channelId: null,
   kitId: null,
@@ -2223,11 +2231,65 @@ function setStatus() {
   renderWorkspaceSummary();
 }
 
-function setActivePanel(panel) {
+function isToolPanel(panel) {
+  return TOOL_PANELS.has(safeText(panel));
+}
+
+function getToolPanelCount(panel) {
+  const wanted = safeText(panel);
+  if (wanted === "network") {
+    return Array.isArray(state.network?.records) ? state.network.records.length : 0;
+  }
+  if (wanted === "files") {
+    return Array.isArray(state.files?.records) ? state.files.records.length : 0;
+  }
+  if (wanted === "tasks") {
+    const running = Array.isArray(state.tasks?.runningIds) ? state.tasks.runningIds.length : 0;
+    const history = Array.isArray(state.tasks?.historyIds) ? state.tasks.historyIds.length : 0;
+    return running + history;
+  }
+  return 0;
+}
+
+function setCountBadge(node, count) {
+  if (!node) {
+    return;
+  }
+  const value = Number.isFinite(count) ? Math.max(0, count) : 0;
+  node.hidden = value <= 0;
+  node.textContent = value > 99 ? "99+" : String(value);
+}
+
+function renderToolPanelsUi() {
+  const networkCount = getToolPanelCount("network");
+  const filesCount = getToolPanelCount("files");
+  const tasksCount = getToolPanelCount("tasks");
+  const total = networkCount + filesCount + tasksCount;
+  const expanded = state.toolPanelsExpanded === true || isToolPanel(state.activePanel);
+
+  setCountBadge(elements.tabNetworkCount, networkCount);
+  setCountBadge(elements.tabFilesCount, filesCount);
+  setCountBadge(elements.tabTasksCount, tasksCount);
+  setCountBadge(elements.hostToolsToggleMeta, total);
+
+  if (elements.hostToolsToggleButton) {
+    elements.hostToolsToggleButton.setAttribute("aria-expanded", expanded ? "true" : "false");
+  }
+  if (elements.hostToolsBar) {
+    elements.hostToolsBar.hidden = !expanded;
+  }
+}
+
+function setActivePanel(panel, options = {}) {
   const wanted = safeText(panel);
   const knownPanels = new Set(elements.panels.map((node) => node.dataset.panel).filter(Boolean));
   const next = knownPanels.has(wanted) ? wanted : "inspector";
   state.activePanel = next;
+  if (isToolPanel(next)) {
+    state.toolPanelsExpanded = true;
+  } else if (options.keepToolsExpanded !== true) {
+    state.toolPanelsExpanded = false;
+  }
 
   elements.tabs.forEach((tab) => {
     const selected = tab.dataset.panel === next;
@@ -2237,6 +2299,8 @@ function setActivePanel(panel) {
   elements.panels.forEach((node) => {
     node.hidden = node.dataset.panel !== next;
   });
+
+  renderToolPanelsUi();
 }
 
 function getLeftPaneGroupPreference() {
@@ -4258,6 +4322,8 @@ function renderTasksPanel() {
     state.tasks.selectedId = null;
     elements.tasksDetails.textContent = "{}";
   }
+
+  renderToolPanelsUi();
 }
 
 function renderNetworkPanel() {
@@ -4294,6 +4360,7 @@ function renderNetworkPanel() {
     elements.networkDetails.textContent = "{}";
   }
 
+  renderToolPanelsUi();
   renderWorkspaceSummary();
 }
 
@@ -4346,6 +4413,8 @@ function renderFilesPanel() {
   if (!selectedId) {
     elements.filesDetails.textContent = "{}";
   }
+
+  renderToolPanelsUi();
 }
 
 function fnv1aHashHex(value) {
@@ -7072,6 +7141,21 @@ async function bootstrap() {
     tab.addEventListener("click", () => setActivePanel(tab.dataset.panel));
   });
 
+  elements.hostToolsToggleButton?.addEventListener("click", () => {
+    const expanded = state.toolPanelsExpanded === true || isToolPanel(state.activePanel);
+    if (expanded) {
+      state.toolPanelsExpanded = false;
+      if (isToolPanel(state.activePanel)) {
+        setActivePanel("inspector");
+        return;
+      }
+      renderToolPanelsUi();
+      return;
+    }
+    state.toolPanelsExpanded = true;
+    renderToolPanelsUi();
+  });
+
   elements.leftGroupTabs.forEach((tab) => {
     tab.addEventListener("click", () => setLeftPaneGroup(tab.dataset.leftGroup));
   });
@@ -7291,6 +7375,8 @@ async function bootstrap() {
     elements.tasksDetails.textContent = "{}";
     renderTasksPanel();
   });
+
+  renderToolPanelsUi();
 
   window.addEventListener("message", (event) => {
     if (!event || event.origin !== window.location.origin) {
