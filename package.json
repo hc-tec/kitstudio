@@ -7,6 +7,11 @@
     "dev": "node ./src/server.mjs",
     "start": "node ./src/server.mjs",
     "electron": "electron ./src/electron/main.mjs",
+    "e2e": "powershell -ExecutionPolicy Bypass -File .\\scripts\\e2e.ps1",
+    "e2e:headed": "powershell -ExecutionPolicy Bypass -File .\\scripts\\e2e.ps1 -Headed",
+    "e2e:ai-real": "powershell -ExecutionPolicy Bypass -File .\\scripts\\e2e.ps1 -AiRealOnly",
+    "e2e:full-plus-ai": "powershell -ExecutionPolicy Bypass -File .\\scripts\\e2e.ps1 -IncludeAiReal",
+    "e2e:ai-real-direct": "powershell -ExecutionPolicy Bypass -File .\\scripts\\e2e-ai-real.ps1",
     "css:build": "tailwindcss -c tailwind.config.cjs -i ./web/styles.src.css -o ./web/styles.css",
     "css:watch": "tailwindcss -c tailwind.config.cjs -i ./web/styles.src.css -o ./web/styles.css --watch"
   },

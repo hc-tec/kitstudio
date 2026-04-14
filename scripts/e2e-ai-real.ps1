@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)][string]$ProviderBaseUrl,
   [Parameter(Mandatory = $true)][string]$ProviderApiKey,
   [Parameter(Mandatory = $true)][string]$ProviderModel,

@@ -51,6 +51,9 @@
   - `task.cancel`：慢 `network.fetch`（`/api/e2e/delay`）→ canceled（kit 内「取消任务」按钮触发）
   - DevTools Panels：Inspector/Storage/Network/Files/Tasks
   - Topbar：导出/导入会话、导出工作区、Reload Kit
+- [x] AI real smoke（agent-browser，可选）：`scripts/e2e.ps1 -AiRealOnly` / `scripts/e2e.ps1 -IncludeAiReal` / `scripts/e2e-ai-real.ps1`
+  - 通过 env 或参数传入 `KITSTUDIO_E2E_AI_BASE_URL / KITSTUDIO_E2E_AI_API_KEY / KITSTUDIO_E2E_AI_MODEL`
+  - 覆盖 `runtime-lab` 的 `real -> 保存为 Replay -> replay hit`
 - [x] E2E 扩展：覆盖 `bridge-debugger` 的 `binding.invoke` 与 `ime-hooks` 的 observe/intercept，并产出多张截图（含 `--annotate`）
 - [x] Runner 视角预设：IME 面板/Inline + 桌面自适应（用于“输入法功能件”尺度验收）
 - [x] Runner 设备预览：中间增加“假手机屏幕”，并把 IME 面板 viewport 锚定到屏幕底部（更贴近真实宿主）

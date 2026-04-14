@@ -1,11 +1,27 @@
 ﻿param(
-  [switch]$Headed
+  [switch]$Headed,
+  [switch]$IncludeAiReal,
+  [switch]$AiRealOnly,
+  [string]$AiProviderBaseUrl,
+  [string]$AiProviderApiKey,
+  [string]$AiProviderModel,
+  [string]$AiKitId = "runtime-lab"
 )
 
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repoRoot
+
+if (-not $AiProviderBaseUrl) {
+  $AiProviderBaseUrl = [string]$env:KITSTUDIO_E2E_AI_BASE_URL
+}
+if (-not $AiProviderApiKey) {
+  $AiProviderApiKey = [string]$env:KITSTUDIO_E2E_AI_API_KEY
+}
+if (-not $AiProviderModel) {
+  $AiProviderModel = [string]$env:KITSTUDIO_E2E_AI_MODEL
+}
 
 function Test-HttpOk {
   param(
@@ -174,6 +190,34 @@ $serverProc = $null
 $serverLogOut = $null
 $serverLogErr = $null
 
+function Invoke-AiRealSmoke {
+  param(
+    [Parameter(Mandatory = $true)][string]$KitStudioHost,
+    [Parameter(Mandatory = $true)][int]$KitStudioPort
+  )
+
+  if (-not $AiProviderBaseUrl -or -not $AiProviderApiKey -or -not $AiProviderModel) {
+    throw "AI real smoke requires AiProviderBaseUrl/AiProviderApiKey/AiProviderModel or env KITSTUDIO_E2E_AI_BASE_URL / KITSTUDIO_E2E_AI_API_KEY / KITSTUDIO_E2E_AI_MODEL"
+  }
+
+  $aiParams = @{
+    ProviderBaseUrl = $AiProviderBaseUrl
+    ProviderApiKey = $AiProviderApiKey
+    ProviderModel = $AiProviderModel
+    KitId = $AiKitId
+    KitStudioHost = $KitStudioHost
+    Port = $KitStudioPort
+  }
+  if ($Headed) {
+    $aiParams.Headed = $true
+  }
+
+  & (Join-Path $PSScriptRoot "e2e-ai-real.ps1") @aiParams
+  if ($LASTEXITCODE -ne 0) {
+    throw "AI real->replay smoke failed"
+  }
+}
+
 try {
   $healthOk = Test-HttpOk -Url $healthUrl -TimeoutSec 1
   $attachProbeUrl = "${baseUrl}api/attach/history?channelId=__e2e_probe__&limit=1"
@@ -211,6 +255,13 @@ try {
     if (-not (Wait-HttpOk -Url $healthUrl -TimeoutSec 15)) {
       throw "kit-studio server did not become healthy in time: $healthUrl (see $serverLogOut / $serverLogErr)"
     }
+  }
+
+  if ($AiRealOnly) {
+    Write-Host "[kit-studio] e2e: run AI real->replay smoke only" -ForegroundColor Cyan
+    Invoke-AiRealSmoke -KitStudioHost $kitstudioClientHost -KitStudioPort $port
+    Write-Host "[kit-studio] e2e AI real smoke PASS" -ForegroundColor Green
+    return
   }
 
   $exe = Resolve-AgentBrowserExecutable
@@ -2008,6 +2059,11 @@ try {
   Invoke-AgentBrowser @("screenshot", $screenshotPath) | Out-Null
 
   Write-Host "[kit-studio] e2e PASS" -ForegroundColor Green
+
+  if ($IncludeAiReal) {
+    Write-Host "[kit-studio] e2e: run AI real->replay smoke" -ForegroundColor Cyan
+    Invoke-AiRealSmoke -KitStudioHost $kitstudioClientHost -KitStudioPort $port
+  }
 } finally {
   try {
     Invoke-AgentBrowser @("close") | Out-Null

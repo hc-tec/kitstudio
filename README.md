@@ -97,21 +97,61 @@ cd kit-studio
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1
 ```
 
+或：
+
+```powershell
+npm run e2e
+```
+
 可视化（有头浏览器，便于调试）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e.ps1 -Headed
 ```
 
+```powershell
+npm run e2e:headed
+```
+
+### AI real -> replay smoke（可选）
+
+> 这条用真实 provider 跑一次 `runtime-lab` 的 `ai.request`，然后保存为 replay 并再次命中。默认不进主 E2E，避免把 secret / 外网依赖强塞给所有开发机。
+
+统一入口（只跑 AI smoke）：
+
+```powershell
+$env:KITSTUDIO_E2E_AI_BASE_URL="https://api.deepseek.com/v1"
+$env:KITSTUDIO_E2E_AI_API_KEY="<your-key>"
+$env:KITSTUDIO_E2E_AI_MODEL="deepseek-chat"
+npm run e2e:ai-real
+```
+
+低层脚本入口：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\e2e-ai-real.ps1 `
+  -ProviderBaseUrl $env:KITSTUDIO_E2E_AI_BASE_URL `
+  -ProviderApiKey $env:KITSTUDIO_E2E_AI_API_KEY `
+  -ProviderModel $env:KITSTUDIO_E2E_AI_MODEL
+```
+
+若要把 AI smoke 串到完整 UI E2E 之后：
+
+```powershell
+npm run e2e:full-plus-ai
+```
+
 说明：
 
 - 本脚本按 `vercel-labs/agent-browser` README 的 CLI 工作流跑 E2E（`open/wait/select/click/upload/get/eval`）。
+- `scripts/e2e.ps1 -AiRealOnly` 是统一入口里的 AI-only 模式；`scripts/e2e.ps1 -IncludeAiReal` 会在常规 UI E2E 之后继续调用 `scripts/e2e-ai-real.ps1`。两者若未显式传参，都会读取 env：`KITSTUDIO_E2E_AI_BASE_URL / KITSTUDIO_E2E_AI_API_KEY / KITSTUDIO_E2E_AI_MODEL`。
+- `scripts/e2e-ai-real.ps1` 会验证三件事：`real` 模式已配置、`runtime-lab` 首次请求拿到真实 `ai.response`、保存 replay 后二次请求命中 `replay hit`。
 - 为避免 Windows PowerShell 捕获输出导致 agent-browser daemon 首次启动卡住，脚本内部通过 `cmd.exe` 重定向输出文件来读取 `--json` 结果（详见 `e2e/logs/`，已忽略）。
 - kit UI 在同源 iframe 内，脚本用 `eval -b` 操作 iframe 内的 DOM，避免 `frame` 在该环境下偶发不稳定。
 - agent-browser 版本默认固定为 `0.23.0`（可通过 env `KITSTUDIO_AGENT_BROWSER_VERSION` 覆盖），避免 npx 因上游版本缺失报 `ETARGET`。
 - 若 `39001` 端口已有旧 KitStudio 常驻（但缺少新 endpoint），脚本会探测 `GET /api/attach/history` / `GET /api/kit-packages` / `GET /api/e2e/delay?ms=0` 并自动重启旧进程（仅匹配 `node ... src\\server.mjs`）。
 - 若 `kitstudio.config.json` 的 `host` 为 `0.0.0.0`（对外监听），E2E 会自动用 `127.0.0.1` 作为浏览器访问地址；需要指定其他地址时可设置 env `KITSTUDIO_CLIENT_HOST`（例如 `192.168.1.10`）。
-- `scripts/e2e.ps1` 含中文提示，需以 UTF-8 BOM 保存以兼容 Windows PowerShell（仓库内已处理）。
+- `scripts/e2e.ps1` 与 `scripts/e2e-ai-real.ps1` 含中文提示，需以 UTF-8 BOM 保存以兼容 Windows PowerShell（仓库内已处理）。
 - 若机器上已有 Chrome/Edge，会自动使用；否则可先执行：`npx --yes agent-browser@0.23.0 install`
 - 当前覆盖：
   - UI：Light/Dark 主题切换；Runner 视角/缩放/键盘 mock；Workspace 导入/导出；Packages（Catalog/ZIP 复制、filter）

@@ -25,6 +25,16 @@
   - `real` / `replay` 未命中或失败时都会显式报错，不会静默回退到 demo。
   - 现有 `Fixture` 仍可做整段会话回放，但对 `ai.request` 明确让位给 `AI` 面板，避免两套机制互相抢控制权。
 
+### AI Real E2E 收口
+
+- 目标：把 `real -> save replay -> replay hit` 从一次性手工验证收口成可重复执行的 agent-browser 回归入口。
+- 结果：
+  - 新增 `scripts/e2e-ai-real.ps1`，覆盖 `runtime-lab` 的真实 provider smoke。
+  - `scripts/e2e.ps1` 新增 `-AiRealOnly` 与 `-IncludeAiReal`：前者只跑 AI smoke，后者在常规 UI E2E 之后追加 AI smoke。
+  - `package.json` 新增 `npm run e2e / e2e:headed / e2e:ai-real / e2e:full-plus-ai / e2e:ai-real-direct`。
+  - `README.md` 补充了 env 约定：`KITSTUDIO_E2E_AI_BASE_URL / KITSTUDIO_E2E_AI_API_KEY / KITSTUDIO_E2E_AI_MODEL`。
+  - 修正了 AI smoke 脚本在 Windows PowerShell 下用中文状态文本做匹配的假失败问题，改为基于存储配置和 mode 的 ASCII/布尔条件判断。
+
 ### 本次采用的设计准则
 
 - Scope control：不把 AI mock 问题升级成“全局网络层接管”问题，避免把普通请求也变成黑盒。
