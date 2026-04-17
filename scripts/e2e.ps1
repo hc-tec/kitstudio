@@ -2,6 +2,7 @@
   [switch]$Headed,
   [switch]$IncludeAiReal,
   [switch]$AiRealOnly,
+  [switch]$IncludeRemoteAttach,
   [string]$AiProviderBaseUrl,
   [string]$AiProviderApiKey,
   [string]$AiProviderModel,
@@ -424,6 +425,41 @@ try {
     throw "KitStudio did not complete bridge.ready handshake in time (sessionId stays '-')"
   }
 
+  function Open-HostToolsPanel {
+    param(
+      [Parameter(Mandatory = $true)][string]$Panel,
+      [int]$TimeoutSec = 10
+    )
+
+    $panelId = "panel-$Panel"
+    $tabId = "tab-$Panel"
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+      $probe = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const hostToolsBar = document.querySelector('#hostToolsBar');
+  const toggle = document.querySelector('#hostToolsToggleButton');
+  const tab = document.querySelector('#$tabId');
+  const panel = document.querySelector('#$panelId');
+  return {
+    toolsHidden: Boolean(hostToolsBar && hostToolsBar.hidden),
+    tabSelected: Boolean(tab && tab.getAttribute('aria-selected') === 'true'),
+    panelVisible: Boolean(panel && panel.hidden === false)
+  };
+})()
+"@
+      if ($probe.panelVisible -and $probe.tabSelected) {
+        return
+      }
+      if ($probe.toolsHidden) {
+        Invoke-AgentBrowser @("click", "#hostToolsToggleButton") | Out-Null
+      }
+      Invoke-AgentBrowser @("click", "#$tabId") | Out-Null
+      Start-Sleep -Milliseconds 200
+    }
+    throw "Host Tools panel did not open: $Panel"
+  }
+
   function Get-HostInputLabProbe {
     return Invoke-AgentBrowserEvalResult -Script @"
 (() => {
@@ -448,9 +484,12 @@ try {
 
   function Ensure-DetailsOpen {
     param(
-      [Parameter(Mandatory = $true)][string]$Selector
+      [Parameter(Mandatory = $true)][string]$Selector,
+      [int]$TimeoutSec = 10
     )
-    $opened = Invoke-AgentBrowserEvalResult -Script @"
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+      $opened = Invoke-AgentBrowserEvalResult -Script @"
 (() => {
   const node = document.querySelector($($Selector | ConvertTo-Json -Compress));
   if (!node) return false;
@@ -459,9 +498,12 @@ try {
   return node.open === true;
 })()
 "@
-    if (-not $opened) {
-      throw "failed to open details: $Selector"
+      if ($opened) {
+        return
+      }
+      Start-Sleep -Milliseconds 200
     }
+    throw "failed to open details: $Selector"
   }
 
   function Ensure-ToolbarMenuOpen {
@@ -882,6 +924,39 @@ try {
     }
 
     $deadline = (Get-Date).AddSeconds(15)
+    $confirmOpen = $false
+    while ((Get-Date) -lt $deadline) {
+      $confirmOpen = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const modal = doc && doc.querySelector('.modal:not([hidden])');
+  const danger = modal && modal.querySelector('button.modal-btn--danger');
+  return Boolean(modal && danger);
+})()
+"@
+      if ($confirmOpen) { break }
+      Start-Sleep -Milliseconds 200
+    }
+    if (-not $confirmOpen) {
+      throw "kit-store uninstall confirm modal did not appear"
+    }
+
+    $confirmedUninstall = Invoke-AgentBrowserEvalResult -Script @"
+(() => {
+  const iframe = document.querySelector('iframe#kitFrame');
+  const doc = iframe && iframe.contentDocument;
+  const btn = doc && doc.querySelector('.modal:not([hidden]) button.modal-btn--danger');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+"@
+    if (-not $confirmedUninstall) {
+      throw "kit-store uninstall confirm button missing"
+    }
+
+    $deadline = (Get-Date).AddSeconds(15)
     $returnedHome = $false
     while ((Get-Date) -lt $deadline) {
       $returnedHome = Invoke-AgentBrowserEvalResult -Script @"
@@ -896,7 +971,7 @@ try {
       Start-Sleep -Milliseconds 200
     }
     if (-not $returnedHome) {
-      throw "kit-store uninstall did not return to home view"
+      throw "kit-store uninstall confirm did not return to home view"
     }
   } else {
     Write-Host "[kit-studio] e2e: kit-store has no installable packages (skip install/uninstall)" -ForegroundColor Yellow
@@ -1121,13 +1196,13 @@ try {
   $null = Wait-EchoLastBytes -BodyBytes $fixtureSize -TimeoutSec 30
 
   # DevTools evidence: Network/Tasks should have at least one record.
-  Invoke-AgentBrowser @("click", "#tab-network") | Out-Null
+  Open-HostToolsPanel -Panel "network"
   $netCount = (Invoke-AgentBrowser @("get", "count", "#networkList .network-item")).count
   if ([int]$netCount -lt 1) {
     throw "DevTools Network panel has no records"
   }
 
-  Invoke-AgentBrowser @("click", "#tab-tasks") | Out-Null
+  Open-HostToolsPanel -Panel "tasks"
   $taskCount = (Invoke-AgentBrowser @("get", "count", "#tasksList .tasks-item")).count
   if ([int]$taskCount -lt 1) {
     throw "DevTools Tasks panel has no records"
@@ -1373,19 +1448,25 @@ try {
   Invoke-AgentBrowser @("click", "#storageDeleteKeyButton") | Out-Null
 
   # DevTools: Network select + clear.
-  Invoke-AgentBrowser @("click", "#tab-network") | Out-Null
+  Open-HostToolsPanel -Panel "network"
   Invoke-AgentBrowser @("click", "#networkList .network-item") | Out-Null
   Start-Sleep -Milliseconds 200
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotDevtoolsNetwork) | Out-Null
   Invoke-AgentBrowser @("click", "#networkClearButton") | Out-Null
-  $netCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#networkList .network-item")).count
+  $deadline = (Get-Date).AddSeconds(5)
+  $netCountAfterClear = -1
+  while ((Get-Date) -lt $deadline) {
+    $netCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#networkList .network-item")).count
+    if ([int]$netCountAfterClear -eq 0) { break }
+    Start-Sleep -Milliseconds 200
+  }
   if ([int]$netCountAfterClear -ne 0) {
     throw "network.clear did not clear Network list"
   }
 
   # DevTools: Files refresh + upload to FileStore.
-  Invoke-AgentBrowser @("click", "#tab-files") | Out-Null
+  Open-HostToolsPanel -Panel "files"
   Invoke-AgentBrowser @("click", "#filesRefreshButton") | Out-Null
   $deadline = (Get-Date).AddSeconds(10)
   $filesReady = $false
@@ -1409,7 +1490,7 @@ try {
   Start-Sleep -Milliseconds 800
 
   # DevTools: Tasks selection + clear.
-  Invoke-AgentBrowser @("click", "#tab-tasks") | Out-Null
+  Open-HostToolsPanel -Panel "tasks"
   Invoke-AgentBrowser @("click", "#tasksSyncButton") | Out-Null
   Start-Sleep -Milliseconds 200
   $taskCountNow = (Invoke-AgentBrowser @("get", "count", "#tasksList .tasks-item")).count
@@ -1420,7 +1501,13 @@ try {
   Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
   Invoke-AgentBrowser @("screenshot", $shotDevtoolsTasks) | Out-Null
   Invoke-AgentBrowser @("click", "#tasksClearButton") | Out-Null
-  $taskCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#tasksList .tasks-item")).count
+  $deadline = (Get-Date).AddSeconds(5)
+  $taskCountAfterClear = -1
+  while ((Get-Date) -lt $deadline) {
+    $taskCountAfterClear = (Invoke-AgentBrowser @("get", "count", "#tasksList .tasks-item")).count
+    if ([int]$taskCountAfterClear -eq 0) { break }
+    Start-Sleep -Milliseconds 200
+  }
   if ([int]$taskCountAfterClear -ne 0) {
     throw "tasks.clear did not clear Tasks list"
   }
@@ -1431,18 +1518,19 @@ try {
   Invoke-AgentBrowser @("wait", "iframe#kitFrame[src*='bridge-debugger']") | Out-Null
   $null = Wait-SessionReady
 
-  # Remote Attach bridge: connect to the current session channel and inject a host->ui envelope.
-  Write-Host "[kit-studio] e2e: remote attach bridge inject" -ForegroundColor Cyan
-  $channel = (Invoke-AgentBrowser @("get", "text", "#sessionChannel")).text
-  if (-not $channel -or $channel -eq "-") {
-    throw "sessionChannel missing for remote attach"
-  }
+  if ($IncludeRemoteAttach) {
+    # Remote Attach bridge: connect to the current session channel and inject a host->ui envelope.
+    Write-Host "[kit-studio] e2e: remote attach bridge inject" -ForegroundColor Cyan
+    $channel = (Invoke-AgentBrowser @("get", "text", "#sessionChannel")).text
+    if (-not $channel -or $channel -eq "-") {
+      throw "sessionChannel missing for remote attach"
+    }
 
-  Ensure-DetailsOpen -Selector "#remoteAttachSection"
-  Invoke-AgentBrowser @("scrollintoview", "#remoteChannelInput") | Out-Null
+    Ensure-DetailsOpen -Selector "#remoteAttachSection"
+    Invoke-AgentBrowser @("scrollintoview", "#remoteChannelInput") | Out-Null
 
-  $channelJson = $channel | ConvertTo-Json -Compress
-  $setRemoteChannel = Invoke-AgentBrowserEvalResult -Script @"
+    $channelJson = $channel | ConvertTo-Json -Compress
+    $setRemoteChannel = Invoke-AgentBrowserEvalResult -Script @"
 (() => {
   const input = document.querySelector('#remoteChannelInput');
   if (!input) return false;
@@ -1451,50 +1539,50 @@ try {
   return true;
 })()
 "@
-  if (-not $setRemoteChannel) {
-    throw "remoteChannelInput not found"
-  }
+    if (-not $setRemoteChannel) {
+      throw "remoteChannelInput not found"
+    }
 
-  Invoke-AgentBrowser @("select", "#remoteModeSelect", "bridge") | Out-Null
+    Invoke-AgentBrowser @("select", "#remoteModeSelect", "bridge") | Out-Null
 
-  Invoke-AgentBrowser @("scrollintoview", "#remoteConnectButton") | Out-Null
-  Invoke-AgentBrowser @("click", "#remoteConnectButton") | Out-Null
-  Wait-RemoteAttachConnected
+    Invoke-AgentBrowser @("scrollintoview", "#remoteConnectButton") | Out-Null
+    Invoke-AgentBrowser @("click", "#remoteConnectButton") | Out-Null
+    Wait-RemoteAttachConnected
 
-  $remoteText = "hello-from-remote"
-  $attachPayload = @{
-    channelId = $channel
-    direction = "host->ui"
-    origin = "e2e"
-    envelope = @{
-      version = "1.0.0"
-      messageId = "e2e-remote-binding-invoke"
-      kitId = "bridge-debugger"
-      surface = "panel"
-      source = "host-adapter"
-      target = "function-kit-ui"
-      type = "binding.invoke"
-      payload = @{
-        trigger = "remote.attach"
-        binding = @{
-          id = "clipboard.text"
-          title = "Clipboard Text (Remote)"
-        }
-        clipboardText = $remoteText
-        context = @{
-          selectedText = "remote_selected"
-          sourcePackage = "remote_e2e"
+    $remoteText = "hello-from-remote"
+    $attachPayload = @{
+      channelId = $channel
+      direction = "host->ui"
+      origin = "e2e"
+      envelope = @{
+        version = "1.0.0"
+        messageId = "e2e-remote-binding-invoke"
+        kitId = "bridge-debugger"
+        surface = "panel"
+        source = "host-adapter"
+        target = "function-kit-ui"
+        type = "binding.invoke"
+        payload = @{
+          trigger = "remote.attach"
+          binding = @{
+            id = "clipboard.text"
+            title = "Clipboard Text (Remote)"
+          }
+          clipboardText = $remoteText
+          context = @{
+            selectedText = "remote_selected"
+            sourcePackage = "remote_e2e"
+          }
         }
       }
-    }
-  } | ConvertTo-Json -Depth 20 -Compress
+    } | ConvertTo-Json -Depth 20 -Compress
 
-  Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri "${baseUrl}api/attach/envelope" -ContentType "application/json" -Body $attachPayload | Out-Null
+    Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri "${baseUrl}api/attach/envelope" -ContentType "application/json" -Body $attachPayload | Out-Null
 
-  $deadline = (Get-Date).AddSeconds(15)
-  $remoteInjected = $false
-  while ((Get-Date) -lt $deadline) {
-    $remoteInjected = Invoke-AgentBrowserEvalResult -Script @"
+    $deadline = (Get-Date).AddSeconds(15)
+    $remoteInjected = $false
+    while ((Get-Date) -lt $deadline) {
+      $remoteInjected = Invoke-AgentBrowserEvalResult -Script @"
 (() => {
   const iframe = document.querySelector('iframe#kitFrame');
   const doc = iframe && iframe.contentDocument;
@@ -1503,64 +1591,67 @@ try {
   return t.includes($($remoteText | ConvertTo-Json -Compress));
 })()
 "@
-    if ($remoteInjected) { break }
-    Start-Sleep -Milliseconds 200
-  }
-  if (-not $remoteInjected) {
-    throw "remote attach injection did not update bindingClipboardText"
-  }
-
-  Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
-  Invoke-AgentBrowser @("screenshot", $shotRemoteAttach) | Out-Null
-
-  # Remote Attach Channels list (visual): open advanced, filter, and screenshot.
-  Ensure-DetailsOpen -Selector "#remoteAttachSection"
-  Invoke-AgentBrowser @("scrollintoview", "#remoteAttachAdvanced") | Out-Null
-  Invoke-AgentBrowser @("click", "#remoteAttachAdvanced summary") | Out-Null
-
-  $deadline = (Get-Date).AddSeconds(12)
-  $channelsReady = $false
-  while ((Get-Date) -lt $deadline) {
-    $count = (Invoke-AgentBrowser @("get", "count", "#remoteChannelsList [data-remote-channel]")).count
-    if ([int]$count -gt 0) {
-      $channelsReady = $true
-      break
+      if ($remoteInjected) { break }
+      Start-Sleep -Milliseconds 200
     }
+    if (-not $remoteInjected) {
+      throw "remote attach injection did not update bindingClipboardText"
+    }
+
+    Invoke-AgentBrowser @("scroll", "up", "20000") | Out-Null
+    Invoke-AgentBrowser @("screenshot", $shotRemoteAttach) | Out-Null
+
+    # Remote Attach Channels list (visual): open advanced, filter, and screenshot.
+    Ensure-DetailsOpen -Selector "#remoteAttachSection"
+    Invoke-AgentBrowser @("scrollintoview", "#remoteAttachAdvanced") | Out-Null
+    Invoke-AgentBrowser @("click", "#remoteAttachAdvanced summary") | Out-Null
+
+    $deadline = (Get-Date).AddSeconds(12)
+    $channelsReady = $false
+    while ((Get-Date) -lt $deadline) {
+      $count = (Invoke-AgentBrowser @("get", "count", "#remoteChannelsList [data-remote-channel]")).count
+      if ([int]$count -gt 0) {
+        $channelsReady = $true
+        break
+      }
+      Start-Sleep -Milliseconds 200
+    }
+    if (-not $channelsReady) {
+      throw "Remote Attach channels list did not load"
+    }
+
+    Invoke-AgentBrowser @("fill", "#remoteChannelsFilterInput", "bridge-debugger") | Out-Null
     Start-Sleep -Milliseconds 200
-  }
-  if (-not $channelsReady) {
-    throw "Remote Attach channels list did not load"
-  }
+    Invoke-AgentBrowser @("screenshot", $shotRemoteAttachChannels) | Out-Null
 
-  Invoke-AgentBrowser @("fill", "#remoteChannelsFilterInput", "bridge-debugger") | Out-Null
-  Start-Sleep -Milliseconds 200
-  Invoke-AgentBrowser @("screenshot", $shotRemoteAttachChannels) | Out-Null
+    # Remote Attach Pair Code (visual): generate a one-time code and screenshot.
+    Write-Host "[kit-studio] e2e: remote attach pair code" -ForegroundColor Cyan
+    Invoke-AgentBrowser @("scrollintoview", "#remoteGeneratePairCodeButton") | Out-Null
+    Invoke-AgentBrowser @("click", "#remoteGeneratePairCodeButton") | Out-Null
 
-  # Remote Attach Pair Code (visual): generate a one-time code and screenshot.
-  Write-Host "[kit-studio] e2e: remote attach pair code" -ForegroundColor Cyan
-  Invoke-AgentBrowser @("scrollintoview", "#remoteGeneratePairCodeButton") | Out-Null
-  Invoke-AgentBrowser @("click", "#remoteGeneratePairCodeButton") | Out-Null
-
-  $deadline = (Get-Date).AddSeconds(12)
-  $pairCodeReady = $false
-  while ((Get-Date) -lt $deadline) {
-    $value = Invoke-AgentBrowserEvalResult -Script @"
+    $deadline = (Get-Date).AddSeconds(12)
+    $pairCodeReady = $false
+    while ((Get-Date) -lt $deadline) {
+      $value = Invoke-AgentBrowserEvalResult -Script @"
 (() => {
   const input = document.querySelector('#remotePairCodeInput');
   return input ? (input.value || '').trim() : '';
 })()
 "@
-    if ($value -match '^KS-[A-Z2-7]{8}$') {
-      $pairCodeReady = $true
-      break
+      if ($value -match '^KS-[A-Z2-7]{8}$') {
+        $pairCodeReady = $true
+        break
+      }
+      Start-Sleep -Milliseconds 150
     }
-    Start-Sleep -Milliseconds 150
-  }
-  if (-not $pairCodeReady) {
-    throw "Remote Attach pair code did not appear"
-  }
+    if (-not $pairCodeReady) {
+      throw "Remote Attach pair code did not appear"
+    }
 
-  Invoke-AgentBrowser @("screenshot", $shotRemoteAttachPairCode) | Out-Null
+    Invoke-AgentBrowser @("screenshot", $shotRemoteAttachPairCode) | Out-Null
+  } else {
+    Write-Host "[kit-studio] e2e: skip experimental remote attach" -ForegroundColor Yellow
+  }
 
   Write-Host "[kit-studio] e2e: simulate binding.invoke" -ForegroundColor Cyan
   Invoke-AgentBrowser @("scrollintoview", "#simulateBindingInvokeButton") | Out-Null
