@@ -90,11 +90,30 @@
   - [x] 缺口清单：新增 `LOCAL_FIRST_GAPS.md`
   - [x] Host Input Lab 补强：新增动态状态条、`Host snapshot`、更直白的 `Input / Observe / Enter / Composer` 摘要
   - [x] `agent-browser` 补强：新增 selection 与 `Shift+Enter` 的视觉断言与截图
-  - [ ] 首屏再减噪一轮：继续压缩 `Packages / Context / Permissions` 的低频说明和视觉重量
+  - [x] 首屏再减噪一轮：按 `Mission Control / Stage / Signals` 重排首屏，`Packages` 改成 `Ship ZIP` 主路径，`Remote Attach` 明确退到 off-path 实验区，输入实验区与提示文案改成更短的 action-first 表达
   - [ ] 本地高频链路补强：输入 / 网络 / 文件 / 安装分别补更直白的空态、错态和回执
   - [ ] `agent-browser` 继续扩展：优先覆盖 local-first 主路径，而不是远程调试路径
   - 关键产物：`e2e/screenshots/kitstudio-e2e-04b-host-input-selection.png`、`e2e/screenshots/kitstudio-e2e-05b-host-input-shift-enter.png`
   - 涉及文件：`LOCAL_FIRST_GAPS.md`、`web/index.html`、`web/app.js`、`web/styles.src.css`、`scripts/e2e.ps1`、`README.md`、`PROGRESS.md`
+
+- [x] 2026-04-18 KitStudio UI 彻底重构（Run/Input/Inspect/Ship 主线）：
+  - 信息架构：左侧改成 `Mission Control + Workbench + Input Lab + Ship ZIP`，中间统一为 `Stage`，右侧改成 `Signals`；保留现有 DOM id / data-* / host 协议，不破坏现有逻辑与 e2e 选择器
+  - 视觉系统：改成暖色 control-room 风格，统一圆角、玻璃层次、字体与按钮/表单视觉，不再沿用旧的“深蓝表单拼贴”观感
+  - 文案收口：删除大段“小字说明”，把高频引导压缩为状态条、action hint 和短标签；`Remote Attach` 改成实验室语义，`Packages / Catalog` 改成 `Ship ZIP`
+  - 包列表：每个 kit 卡片改为 ZIP-first，窄栏下改成纵向信息 + 双按钮布局，消除横向滚动导致的主操作遮挡
+  - 验证：
+    - `npm run css:build`
+    - `node --check web/app.js`
+    - `node --check src/server.mjs`
+    - `npm run e2e`
+  - 排障备注：发现 39001 端口残留旧 `kit-studio` server，会导致 e2e 实际打开旧页面；本轮已停掉旧进程并在当前工作区重新跑通 e2e
+  - 涉及文件：
+    - `web/index.html`
+    - `web/styles.src.css`
+    - `web/styles.css`
+    - `web/app.js`
+    - `scripts/e2e.ps1`
+    - `TODO.md`
 
 ## Phase 2（贴近真实宿主：Windows/WebView2、Electron、远程真机）
 

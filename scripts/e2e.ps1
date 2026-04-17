@@ -1927,11 +1927,9 @@ try {
     $shiftEnterDump = Get-HostInputLabProbe
     $targetInputState = [string]$shiftEnterDump.targetInputState
     $hostInputStatusLine = [string]$shiftEnterDump.hostInputStatusLine
-    $hostInputHint = [string]$shiftEnterDump.hostInputHint
     if (
       $targetInputState.Contains("newline") -and
-      $hostInputStatusLine.Contains("本地换行") -and
-      $hostInputHint.Contains("再按 Enter")
+      $hostInputStatusLine.Contains("本地换行")
     ) {
       $shiftEnterOk = $true
       break

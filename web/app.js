@@ -1197,38 +1197,35 @@ function updateRemoteAttachUi() {
 
   if (elements.remoteAttachModeHint) {
     if (mode === "observe") {
-      elements.remoteAttachModeHint.textContent = "实验提示：抓包只进入 Inspector，不会影响当前 kit；日常开发仍建议先用本地 Host Simulator。";
+      elements.remoteAttachModeHint.textContent = "Observe: only writes to Signals.";
     } else if (mode === "tap") {
-      elements.remoteAttachModeHint.textContent =
-        "实验提示：镜像会把本地 kit↔host 的 envelopes 写入 channel（远端可订阅），但不会影响本地 Host Simulator。";
+      elements.remoteAttachModeHint.textContent = "Mirror: publishes local envelopes to the channel.";
     } else if (mode === "bridge") {
-      elements.remoteAttachModeHint.textContent =
-        "实验提示：桥接会在镜像基础上，把 remote 的 host→ui 注入到当前 kit（kitId 匹配才注入）；只建议在本地链路已跑通后临时使用。";
+      elements.remoteAttachModeHint.textContent = "Bridge: injects matching remote host->ui envelopes.";
     } else {
-      elements.remoteAttachModeHint.textContent =
-        "高风险实验：Remote Host 模式会绕过本地 Host Simulator（除 bridge.ready 外不再响应），需要远端宿主完整回包。";
+      elements.remoteAttachModeHint.textContent = "Remote Host: bypasses the local simulator.";
     }
   }
 
   const base = "Experimental · GET /api/attach/stream · POST /api/attach/envelope";
   if (status === "connecting") {
-    elements.remoteAttachStatus.textContent = `实验连接中（channel=${channelId} · mode=${mode}） · ${base}`;
+    elements.remoteAttachStatus.textContent = `connecting · channel=${channelId} · mode=${mode} · ${base}`;
     renderWorkspaceSummary();
     return;
   }
   if (connected) {
-    elements.remoteAttachStatus.textContent = `实验已连接（channel=${channelId} · mode=${mode}） · ${base}`;
+    elements.remoteAttachStatus.textContent = `connected · channel=${channelId} · mode=${mode} · ${base}`;
     renderWorkspaceSummary();
     return;
   }
   if (status === "error") {
     const errorText = safeText(state.remoteAttach.lastError) || "unknown";
-    elements.remoteAttachStatus.textContent = `实验连接异常（channel=${channelId} · mode=${mode}） · ${errorText} · ${base}`;
+    elements.remoteAttachStatus.textContent = `error · channel=${channelId} · mode=${mode} · ${errorText} · ${base}`;
     renderWorkspaceSummary();
     return;
   }
 
-  elements.remoteAttachStatus.textContent = `实验未连接（mode=${mode}） · ${base}`;
+  elements.remoteAttachStatus.textContent = `disconnected · mode=${mode} · ${base}`;
   renderWorkspaceSummary();
 }
 
@@ -1545,7 +1542,7 @@ function updatePackagesUi() {
       elements.packagesStatus.textContent = `加载失败：${safeText(state.packages.lastError) || "unknown"}`;
     } else if (status === "loaded") {
       const count = Array.isArray(state.packages.items) ? state.packages.items.length : 0;
-      elements.packagesStatus.textContent = `已加载 ${count} 个包。优先下载 ZIP 文件，再传到手机并从 Android 下载中心安装。`;
+      elements.packagesStatus.textContent = `已加载 ${count} 个 ZIP 包。`;
     } else {
       elements.packagesStatus.textContent = "—";
     }
@@ -1603,15 +1600,14 @@ function renderPackagesList() {
         .join(" · ");
 
       return `
-        <div class="rounded-md border border-border/60 bg-background/60 p-2">
+        <div class="package-card">
           <div class="flex items-start gap-2">
             <div class="flex-1 min-w-0">
               <div class="font-medium leading-tight truncate">${escapeHtml(name)}</div>
               <div class="mt-0.5 text-[10px] leading-tight text-muted-foreground font-mono truncate">${escapeHtml(kitId)}${
                 sub ? ` · ${escapeHtml(sub)}` : ""
               }</div>
-              <div class="mt-1 text-[10px] leading-tight text-muted-foreground">ZIP 文件名：<span class="font-mono">${escapeHtml(zipFilename)}</span></div>
-              ${zipUrl ? `<div class="mt-1 text-[10px] leading-tight text-muted-foreground font-mono break-all">URL 仅适合同局域网调试：${escapeHtml(zipUrl)}</div>` : ""}
+              <div class="mt-1 text-[10px] leading-tight text-muted-foreground font-mono truncate">${escapeHtml(zipFilename)}</div>
             </div>
             <div class="flex shrink-0 flex-col gap-1">
               <button
@@ -1621,7 +1617,7 @@ function renderPackagesList() {
                 data-kit-id="${escapeHtml(kitId)}"
                 ${zipUrl ? "" : "disabled"}
               >
-                下载 ZIP
+                Download ZIP
               </button>
               <button
                 type="button"
@@ -1630,7 +1626,7 @@ function renderPackagesList() {
                 data-kit-id="${escapeHtml(kitId)}"
                 ${zipUrl ? "" : "disabled"}
               >
-                复制 URL
+                Copy LAN URL
               </button>
             </div>
           </div>
@@ -3616,7 +3612,7 @@ function buildHostInputStatusModel({
     return {
       tone: "warn",
       statusText: "Observe 被拦住：先在 Permissions 里授权 input.observe.best_effort。",
-      hintText: "下一步：授权后重新打字，确认 context.sync 会自动更新。"
+      hintText: "授权后重试输入。"
     };
   }
 
@@ -3624,7 +3620,7 @@ function buildHostInputStatusModel({
     return {
       tone: "warn",
       statusText: "IME action 被拦住：先在 Permissions 里授权 send.intercept.ime_action。",
-      hintText: "下一步：授权后再对比 Shift+Enter 和 Enter。"
+      hintText: "授权后对比 Shift+Enter / Enter。"
     };
   }
 
@@ -3632,7 +3628,7 @@ function buildHostInputStatusModel({
     return {
       tone: "ok",
       statusText: "IME action 已生效：Enter 现在会走 send.intercept.ime_action，宿主结果也会落回输入框。",
-      hintText: "下一步：再选中一段文字，确认 selectedText 和 IME action 可以一起观察。"
+      hintText: "再选中文本验证 selectedText。"
     };
   }
 
@@ -3641,8 +3637,8 @@ function buildHostInputStatusModel({
       tone: "ok",
       statusText: "本地换行：Shift+Enter 只会插入换行，不会触发 IME intent。",
       hintText: interceptRegistered
-        ? "下一步：再按 Enter，确认它会切到 IME intent。"
-        : "下一步：如果要测 IME action，让 kit 注册 send.intercept.ime_action。"
+        ? "按 Enter 验证 IME intent。"
+        : "kit 需要先注册 IME action。"
     };
   }
 
@@ -3651,8 +3647,8 @@ function buildHostInputStatusModel({
       tone: "ok",
       statusText: `选中已生效：${snapshot.selectionSize} chars 已选中，下一次 context.sync 会带上 selectedText。`,
       hintText: observe?.enabled
-        ? "下一步：继续输入或切回 kit，确认最近一次上下文快照里的 selectedText。"
-        : "下一步：在 kit 里开启 input.observe.best_effort，再继续输入看自动同步。"
+        ? "切回 kit 看 selectedText。"
+        : "开启 observe 后继续输入。"
     };
   }
 
@@ -3661,10 +3657,10 @@ function buildHostInputStatusModel({
       tone: "ok",
       statusText: `输入中：当前 ${snapshot.textLength} chars，context.sync 会跟着更新。`,
       hintText: interceptRegistered
-        ? "下一步：对比 Shift+Enter 和 Enter 的差异。"
+        ? "对比 Shift+Enter / Enter。"
         : interceptAllowed
-          ? "下一步：kit 还没注册 send.intercept.ime_action；注册后再按 Enter。"
-          : "下一步：先选中一段文字，再去比较本地换行和 IME action。"
+          ? "kit 尚未注册 IME action。"
+          : "选中文本，再比较 Enter。"
     };
   }
 
@@ -3672,7 +3668,7 @@ function buildHostInputStatusModel({
     return {
       tone: "muted",
       statusText: "就绪：目标输入框已聚焦，可以直接打字或选中内容。",
-      hintText: "下一步：先输入几行文字，再选中一段看 selectedText。"
+      hintText: "type -> select -> Enter"
     };
   }
 
@@ -3680,14 +3676,14 @@ function buildHostInputStatusModel({
     return {
       tone: "muted",
       statusText: "就绪：点击输入框开始。打字、选中和 Enter / Shift+Enter 差异都会在这里给出反馈。",
-      hintText: "下一步：输入几行文字，然后测试 selection 和 Enter / Shift+Enter。"
+      hintText: "type -> select -> Enter"
     };
   }
 
   return {
     tone: "muted",
     statusText: `待继续：本地输入框里还有 ${snapshot.textLength} chars，重新聚焦后可继续验证。`,
-    hintText: "下一步：点击输入框继续，或清空后重新做一轮本地输入验证。"
+    hintText: "继续或清空重跑。"
   };
 }
 
@@ -4228,7 +4224,7 @@ function selectStorageKey(key) {
   state.storageUi.editorError = null;
   elements.storageSelectedKey.textContent = resolvedKey;
   elements.storageValueEditor.value = prettyJson(storage[resolvedKey]);
-  elements.storageEditorHint.textContent = "提示：编辑 JSON 值后点「保存」，或点「storage.sync」主动推送到 kit。";
+  elements.storageEditorHint.textContent = "编辑后保存，或 storage.sync 推送。";
   updateStorageEditorButtons();
   renderStoragePanel();
 }

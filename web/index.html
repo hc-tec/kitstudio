@@ -21,8 +21,11 @@
   <body>
     <header class="topbar">
       <div class="brand">
-        <strong>KitStudio</strong>
-        <span class="muted">Function Kit / IME DevTools</span>
+        <span class="brand-mark" aria-hidden="true">KS</span>
+        <div class="brand-copy">
+          <strong>KitStudio</strong>
+          <span>Run / Simulate / Inspect / Ship</span>
+        </div>
         <span id="serverVersion" class="muted mono">-</span>
       </div>
       <div class="toolbar">
@@ -38,17 +41,17 @@
           type="button"
           class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
         >
-          打开
+          Run
         </button>
         <button
           id="reloadKitButton"
           type="button"
           class="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
         >
-          重载
+          Reload
         </button>
         <details class="toolbar-menu">
-          <summary class="toolbar-menu__summary" role="button" aria-label="打开工作区工具">工作区工具</summary>
+          <summary class="toolbar-menu__summary" role="button" aria-label="打开会话工具">Session</summary>
           <div class="toolbar-menu__content">
             <button
               id="clearLogButton"
@@ -109,10 +112,28 @@
         <article class="card card--overview" data-left-kind="section" data-left-pinned="true" data-left-group="core">
           <div class="card-header card-header--stack">
             <div class="card-title">
-              <h2>Workspace</h2>
-              <div class="muted">先确认当前 kit、权限和 Host 链路，再去右侧看细节面板。</div>
+              <h2>Mission Control</h2>
+              <div class="muted">打开 kit，跑输入链路，看结果。</div>
             </div>
             <div id="hostCapabilitySummary" class="pill-row" aria-live="polite"></div>
+          </div>
+          <div class="workflow-strip" aria-label="KitStudio workflow">
+            <div class="workflow-step">
+              <span>01</span>
+              <strong>Open</strong>
+            </div>
+            <div class="workflow-step">
+              <span>02</span>
+              <strong>Input</strong>
+            </div>
+            <div class="workflow-step">
+              <span>03</span>
+              <strong>Inspect</strong>
+            </div>
+            <div class="workflow-step">
+              <span>04</span>
+              <strong>Ship</strong>
+            </div>
           </div>
           <div class="overview-grid">
             <div class="overview-item">
@@ -124,7 +145,7 @@
               <div id="permissionSummary" class="overview-value mono">0 / 0</div>
             </div>
             <div class="overview-item">
-              <div class="overview-label">Network</div>
+              <div class="overview-label">Traffic</div>
               <div id="networkSummary" class="overview-value mono">0 requests</div>
             </div>
             <div class="overview-item">
@@ -150,7 +171,7 @@
                 class="h-4 w-4 rounded border border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 disabled
               />
-              <span class="muted">Fixture 模式（使用导入会话响应）</span>
+              <span class="muted">Fixture responses</span>
             </label>
           </div>
         </article>
@@ -158,8 +179,8 @@
         <article class="card left-shelf" data-left-kind="section" data-left-pinned="true">
           <div class="left-shelf__row">
             <div class="left-shelf__meta">
-              <div class="left-shelf__title">左侧面板</div>
-              <div class="muted">按主题切换，减少滚动查找。</div>
+              <div class="left-shelf__title">Workbench</div>
+              <div class="muted">Run / Input / Ship</div>
             </div>
             <div class="tabs" role="tablist" aria-label="左侧面板分类">
               <button
@@ -171,7 +192,7 @@
                 data-left-kind="tab"
                 data-left-group="core"
               >
-                核心
+                Run
               </button>
               <button
                 id="leftGroupHost"
@@ -182,7 +203,7 @@
                 data-left-kind="tab"
                 data-left-group="host"
               >
-                输入链路
+                Input
               </button>
               <button
                 id="leftGroupRemote"
@@ -204,13 +225,13 @@
                 data-left-kind="tab"
                 data-left-group="all"
               >
-                全部
+                All
               </button>
             </div>
           </div>
         </article>
 
-        <article class="card" data-left-kind="section" data-left-group="remote">
+        <article class="card card--remote" data-left-kind="section" data-left-group="remote">
           <details id="remoteAttachSection" class="section-block">
             <summary class="section-block__summary">
               <div>
@@ -220,13 +241,10 @@
                     Experimental
                   </span>
                 </div>
-                <div class="muted">默认不用。先把本地 Host Simulator、Host Input Lab 和 Inspector 跑通，再考虑远端抓包。</div>
+                <div class="muted">Off-path transport lab.</div>
               </div>
             </summary>
             <div class="section-block__body">
-              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                这是实验能力，不属于当前主流程。日常开发优先走本地链路，只有在验证 transport / pairing / bridge 时再临时展开。
-              </div>
               <label class="block">
             <div class="muted">channel</div>
             <input
@@ -237,7 +255,6 @@
               aria-label="Remote attach channel"
             />
           </label>
-          <div class="hint">提示：仅在实验远端 transport 时使用。channel 留空可自动选择最近活跃的 channel，或展开列表手动选择。</div>
 
           <div class="row row--tight flex-nowrap">
             <button
@@ -271,14 +288,14 @@
             </label>
           </div>
 
-          <div id="remoteAttachStatus" class="hint mono">Experimental · 未连接 · GET /api/attach/stream · POST /api/attach/envelope</div>
-          <div id="remoteAttachModeHint" class="hint">实验提示：抓包只进入 Inspector；本地开发仍建议先用 Host Simulator。</div>
+          <div id="remoteAttachStatus" class="hint mono">Experimental · disconnected</div>
+          <div id="remoteAttachModeHint" class="hint">Observe first. Bridge only when transport itself is under test.</div>
 
               <details id="remoteAttachAdvanced" class="section-block section-block--nested">
                 <summary class="section-block__summary section-block__summary--nested">
                   <div>
                     <div class="section-block__title">高级 / Pairing & Channels</div>
-                    <div class="muted">只在需要验证实验 attach transport 时使用：配对码、SSE URL、POST 示例和活跃 channel 列表。</div>
+                    <div class="muted">Pair code、SSE、POST、channels。</div>
                   </div>
                 </summary>
                 <div class="section-block__body">
@@ -322,8 +339,7 @@
                   </button>
                 </div>
                 <div id="remotePairCodeHint" class="hint">
-                  Android：把配对码粘贴到「KitStudio attach token」；首次会自动兑换为 bearer token（无需抄长 token / 无需抄
-                  channelId）。
+                  Android：粘贴到 KitStudio attach token。
                 </div>
               </div>
               <div class="row row--tight flex-wrap">
@@ -384,12 +400,12 @@
           </details>
         </article>
 
-        <article class="card" data-left-kind="section" data-left-group="core">
+        <article class="card card--package" data-left-kind="section" data-left-group="core">
           <details id="packagesSection" class="section-block">
             <summary class="section-block__summary">
               <div>
-                <div class="section-block__title">Packages / Catalog</div>
-                <div class="muted">打包 ZIP 文件给手机安装；URL 只作为同局域网调试备选。</div>
+                <div class="section-block__title">Ship ZIP</div>
+                <div class="muted">默认下载文件，不假设局域网。</div>
               </div>
             </summary>
             <div class="section-block__body">
@@ -406,13 +422,15 @@
                   type="button"
                   class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
                 >
-                  复制 Catalog URL
+                  复制局域网 Catalog
                 </button>
               </div>
 
-              <div class="hint">推荐路径：点击单个 kit 的「下载 ZIP」，把文件传到手机，再在 Android 下载中心选择 ZIP 安装。</div>
-              <div class="hint mono break-all">API 备选：GET /api/kit-packages · GET /api/kit-packages/&lt;kitId&gt;.zip</div>
-              <div id="packagesCatalogUrl" class="hint mono break-all">-</div>
+              <div class="ship-note">
+                <strong>ZIP first</strong>
+                <span>下载后用任意方式传到手机；Catalog/URL 只是同局域网调试备选。</span>
+              </div>
+              <div id="packagesCatalogUrl" class="hint mono break-all" hidden>-</div>
 
               <label class="block mt-2">
                 <div class="muted">filter</div>
@@ -430,17 +448,16 @@
                 id="packagesList"
                 class="rounded-md border border-input bg-background/40 p-2 text-xs max-h-[220px] overflow-auto"
               ></div>
-              <div class="hint">Catalog URL / ZIP URL 只适合手机能访问这台电脑时使用；跨网络或不确定网络时，直接下载 ZIP 文件。</div>
             </div>
           </details>
         </article>
 
-        <article class="card" data-left-kind="section" data-left-group="core">
-          <details id="permissionsSection" class="section-block" open>
+        <article class="card card--setup" data-left-kind="section" data-left-group="core">
+          <details id="permissionsSection" class="section-block">
             <summary class="section-block__summary">
               <div>
                 <div class="section-block__title">Permissions</div>
-                <div class="muted">只打开当前 kit 真正请求到的权限，减少误判。</div>
+                <div class="muted">Grants</div>
               </div>
             </summary>
             <div class="section-block__body">
@@ -472,12 +489,12 @@
           </details>
         </article>
 
-        <article class="card" data-left-kind="section" data-left-group="core">
+        <article class="card card--setup" data-left-kind="section" data-left-group="core">
           <details id="contextSection" class="section-block">
             <summary class="section-block__summary">
               <div>
                 <div class="section-block__title">Context</div>
-                <div class="muted">宿主侧 context 快照。高频调试时不必一直占住首屏。</div>
+                <div class="muted">Host JSON</div>
               </div>
             </summary>
             <div class="section-block__body">
@@ -502,16 +519,15 @@
                 class="flex min-h-[180px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
                 spellcheck="false"
               ></textarea>
-              <div class="hint">提示：这里编辑的是宿主侧 context 快照（JSON）。</div>
             </div>
           </details>
         </article>
 
-        <article class="card" data-left-kind="section" data-left-group="host">
+        <article class="card card--host-lab" data-left-kind="section" data-left-pinned="true" data-left-group="host">
           <div class="card-header card-header--stack">
             <div class="card-title">
-              <h2>Host Input Lab</h2>
-              <div class="muted">集中验证本地打字、选中、observe、Enter / IME action 和 composer 链路。</div>
+              <h2>Input Lab</h2>
+              <div class="muted">Type / select / Enter / composer</div>
             </div>
             <div class="row row--tight">
               <button
@@ -540,10 +556,10 @@
           <textarea
             id="targetInput"
             class="flex min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-y"
-            placeholder="这里模拟目标输入框。直接打字会生成 host.state.update；若 kit 已注册 intercept，Enter 会触发 IME intent，Shift+Enter 保留换行。"
+            placeholder="模拟目标输入框。输入、选择、Enter 都会同步到 kit。"
           ></textarea>
           <div id="hostInputStatusLine" class="status-callout status-callout--muted" aria-live="polite">
-            Ready: 点击输入框开始。打字、选中和 Enter / Shift+Enter 差异都会在这里给出反馈。
+            Ready. 在这里模拟真实输入框。
           </div>
           <div class="overview-grid overview-grid--compact">
             <div class="overview-item">
@@ -563,9 +579,7 @@
               <div id="composerStateSummary" class="overview-value mono">closed</div>
             </div>
           </div>
-          <div id="hostInputHint" class="hint">
-            下一步：先打字，再选中一段文字看 selectedText；最后对比 Shift+Enter 和 Enter 的差异。
-          </div>
+          <div id="hostInputHint" class="action-hint">type -> select -> Enter</div>
           <div class="hint hint--eyebrow">Host snapshot</div>
           <pre id="composerPreview" class="surface-preview">{}</pre>
         </article>
@@ -573,8 +587,8 @@
 
       <section class="pane pane--center">
         <div class="frame-header">
-          <div class="inline min-w-0 flex-1">
-            <span class="muted whitespace-nowrap">Kit Runner</span>
+          <div class="frame-title min-w-0 flex-1">
+            <strong>Stage</strong>
             <span class="muted mono truncate" id="frameUrl">-</span>
           </div>
           <div class="inline">
@@ -664,8 +678,8 @@
         <article class="card card--log">
           <div class="card-header card-header--stack">
             <div class="card-title">
-              <h2>DevTools</h2>
-              <div class="muted">Inspector / Storage / AI + Host Tools</div>
+              <h2>Signals</h2>
+              <div class="muted">Inspect what happened.</div>
             </div>
             <div class="devtools-nav">
               <div class="tabs" role="tablist" aria-label="KitStudio DevTools Panels">
@@ -899,7 +913,7 @@
                     还原
                   </button>
                 </div>
-                <div id="storageEditorHint" class="hint">提示：Storage scope 默认按 kitId 隔离；你也可以切到 global 共享空间。</div>
+                <div id="storageEditorHint" class="hint">Kit scope by default.</div>
               </div>
             </div>
           </div>
@@ -913,7 +927,7 @@
               >
                 清空
               </button>
-              <div class="muted">基于 Host Simulator 的 `network.fetch` 代理结果</div>
+              <div class="muted">network.fetch</div>
             </div>
             <div class="network">
               <div class="network-list" id="networkList" role="listbox" aria-label="Network requests"></div>
@@ -937,7 +951,7 @@
               >
                 上传到 FileStore
               </button>
-              <div class="muted">供 `files.pick` / `network.fetch bodyRef` 使用</div>
+              <div class="muted">FileStore</div>
             </div>
             <div class="files">
               <div class="files-list" id="filesList" role="listbox" aria-label="Stored files"></div>
@@ -961,7 +975,7 @@
               >
                 清空
               </button>
-              <div class="muted">Host Simulator 生成的 task.update</div>
+              <div class="muted">task.update</div>
             </div>
             <div class="tasks">
               <div class="tasks-list" id="tasksList" role="listbox" aria-label="Tasks"></div>
