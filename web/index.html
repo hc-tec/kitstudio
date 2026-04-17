@@ -389,7 +389,7 @@
             <summary class="section-block__summary">
               <div>
                 <div class="section-block__title">Packages / Catalog</div>
-                <div class="muted">Android 下载中心、Catalog URL 和 ZIP 安装入口。</div>
+                <div class="muted">打包 ZIP 文件给手机安装；URL 只作为同局域网调试备选。</div>
               </div>
             </summary>
             <div class="section-block__body">
@@ -410,7 +410,8 @@
                 </button>
               </div>
 
-              <div class="hint mono break-all">GET /api/kit-packages · GET /api/kit-packages/&lt;kitId&gt;.zip</div>
+              <div class="hint">推荐路径：点击单个 kit 的「下载 ZIP」，把文件传到手机，再在 Android 下载中心选择 ZIP 安装。</div>
+              <div class="hint mono break-all">API 备选：GET /api/kit-packages · GET /api/kit-packages/&lt;kitId&gt;.zip</div>
               <div id="packagesCatalogUrl" class="hint mono break-all">-</div>
 
               <label class="block mt-2">
@@ -429,7 +430,7 @@
                 id="packagesList"
                 class="rounded-md border border-input bg-background/40 p-2 text-xs max-h-[220px] overflow-auto"
               ></div>
-              <div class="hint">用于 Android Download Center：粘贴 Catalog URL，或复制单个 kit 的 ZIP URL。</div>
+              <div class="hint">Catalog URL / ZIP URL 只适合手机能访问这台电脑时使用；跨网络或不确定网络时，直接下载 ZIP 文件。</div>
             </div>
           </details>
         </article>

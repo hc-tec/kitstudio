@@ -1506,6 +1506,11 @@ function kitPackageZipUrl(kitId) {
   return new URL(`${encodeURIComponent(resolvedKitId)}.zip`, kitPackagesBaseUrl()).toString();
 }
 
+function kitPackageZipFilename(kitId) {
+  const name = safeText(kitId) || "function-kit";
+  return `${name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-")}.zip`;
+}
+
 function formatBytes(bytes) {
   const value = Number.isFinite(bytes) ? bytes : 0;
   const abs = Math.abs(value);
@@ -1540,7 +1545,7 @@ function updatePackagesUi() {
       elements.packagesStatus.textContent = `加载失败：${safeText(state.packages.lastError) || "unknown"}`;
     } else if (status === "loaded") {
       const count = Array.isArray(state.packages.items) ? state.packages.items.length : 0;
-      elements.packagesStatus.textContent = `已加载 ${count} 个包。点击「复制 ZIP URL」用于安装。`;
+      elements.packagesStatus.textContent = `已加载 ${count} 个包。优先下载 ZIP 文件，再传到手机并从 Android 下载中心安装。`;
     } else {
       elements.packagesStatus.textContent = "—";
     }
@@ -1592,6 +1597,7 @@ function renderPackagesList() {
       const sizeBytes = Number.isFinite(pkg?.sizeBytes) ? pkg.sizeBytes : 0;
       const sha256 = safeText(pkg?.sha256);
       const zipUrl = kitPackageZipUrl(kitId);
+      const zipFilename = kitPackageZipFilename(kitId);
       const sub = [version && `v${version}`, sizeBytes ? formatBytes(sizeBytes) : null, sha256 ? `sha256:${sha256.slice(0, 12)}…` : null]
         .filter(Boolean)
         .join(" · ");
@@ -1604,17 +1610,29 @@ function renderPackagesList() {
               <div class="mt-0.5 text-[10px] leading-tight text-muted-foreground font-mono truncate">${escapeHtml(kitId)}${
                 sub ? ` · ${escapeHtml(sub)}` : ""
               }</div>
-              ${zipUrl ? `<div class="mt-1 text-[10px] leading-tight text-muted-foreground font-mono break-all">${escapeHtml(zipUrl)}</div>` : ""}
+              <div class="mt-1 text-[10px] leading-tight text-muted-foreground">ZIP 文件名：<span class="font-mono">${escapeHtml(zipFilename)}</span></div>
+              ${zipUrl ? `<div class="mt-1 text-[10px] leading-tight text-muted-foreground font-mono break-all">URL 仅适合同局域网调试：${escapeHtml(zipUrl)}</div>` : ""}
             </div>
-            <button
-              type="button"
-              class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
-              data-package-action="copy-zip"
-              data-kit-id="${escapeHtml(kitId)}"
-              ${zipUrl ? "" : "disabled"}
-            >
-              复制 ZIP URL
-            </button>
+            <div class="flex shrink-0 flex-col gap-1">
+              <button
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90"
+                data-package-action="download-zip"
+                data-kit-id="${escapeHtml(kitId)}"
+                ${zipUrl ? "" : "disabled"}
+              >
+                下载 ZIP
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                data-package-action="copy-zip"
+                data-kit-id="${escapeHtml(kitId)}"
+                ${zipUrl ? "" : "disabled"}
+              >
+                复制 URL
+              </button>
+            </div>
           </div>
         </div>
       `.trim();
@@ -2148,6 +2166,32 @@ function flashPackagesHint(message) {
   }, 2400);
 }
 
+async function saveKitPackageZip(kitId, zipUrl) {
+  const filename = kitPackageZipFilename(kitId);
+  const bridge = globalThis.__kitstudioElectron__;
+  if (bridge && typeof bridge.saveUrl === "function") {
+    const result = await bridge.saveUrl({ suggestedName: filename, url: zipUrl });
+    if (result && result.ok === true) {
+      flashPackagesHint(`已保存 ZIP：${filename}`);
+      return;
+    }
+    if (result && result.canceled) {
+      flashPackagesHint("已取消保存 ZIP。");
+      return;
+    }
+    flashPackagesHint(`保存 ZIP 失败：${safeText(result?.error) || "unknown"}`);
+    return;
+  }
+
+  const a = document.createElement("a");
+  a.href = zipUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  flashPackagesHint(`已开始下载 ZIP：${filename}`);
+}
+
 function initPackagesControls() {
   if (elements.packagesCatalogUrl) {
     elements.packagesCatalogUrl.textContent = kitPackagesCatalogUrl();
@@ -2178,12 +2222,19 @@ function initPackagesControls() {
       const target = event.target && event.target.closest ? event.target.closest("[data-package-action]") : null;
       const action = safeText(target?.dataset?.packageAction);
       const kitId = safeText(target?.dataset?.kitId);
-      if (action !== "copy-zip" || !kitId) {
+      if (!kitId) {
         return;
       }
       const zipUrl = kitPackageZipUrl(kitId);
       if (!zipUrl) {
         alert("ZIP URL 不可用。");
+        return;
+      }
+      if (action === "download-zip") {
+        await saveKitPackageZip(kitId, zipUrl);
+        return;
+      }
+      if (action !== "copy-zip") {
         return;
       }
       const ok = await copyToClipboard(zipUrl);

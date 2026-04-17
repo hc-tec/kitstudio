@@ -85,10 +85,11 @@ npm run electron
 
 ## Kit Packages（Catalog / ZIP，对接 Android Download Center）
 
-- Catalog：`GET /api/kit-packages`（可直接粘贴到 Android Download Center 的 Catalog URL）。
-- ZIP：`GET /api/kit-packages/<kitId>.zip`（Android 下载中心「Install from URL」可直接安装）。
+- 推荐路径：在左侧 `Packages` 卡片点击单个 kit 的「下载 ZIP」，得到真实 `.zip` 文件后传到手机，再在 Android 下载中心选择 ZIP 安装。
+- Catalog：`GET /api/kit-packages`（仅适合手机能访问这台电脑时粘贴到 Android Download Center 的 Catalog URL）。
+- ZIP URL：`GET /api/kit-packages/<kitId>.zip`（仅适合手机能访问这台电脑时用 Android 下载中心「Install from URL」安装）。
 - Metadata：`GET /api/kit-packages/<kitId>.json`（包含 `sizeBytes/sha256`，用于 Host 校验）。
-- UI：左侧 `Packages` 卡片提供「复制 Catalog URL」与每个 kit 的「复制 ZIP URL」。
+- UI：左侧 `Packages` 卡片以「下载 ZIP」为主操作，保留「复制 URL」作为同局域网调试备选。
 
 ## 端到端测试（agent-browser / vercel-labs）
 

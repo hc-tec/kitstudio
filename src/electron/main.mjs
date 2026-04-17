@@ -1,9 +1,11 @@
 import { BrowserWindow, Menu, app, dialog, ipcMain, shell, session } from "electron";
 import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CONFIG_PATH = path.join(REPO_ROOT, "kitstudio.config.json");
@@ -188,7 +190,33 @@ function createMainWindow({ baseUrl, allowedOrigin }) {
 
 let serverProc = null;
 
-function installIpcHandlers() {
+async function saveLocalUrlToFile(url, filePath, { allowedOrigin }) {
+  const parsed = new URL(safeText(url));
+  if (parsed.origin !== allowedOrigin) {
+    throw new Error("URL origin is not allowed");
+  }
+  if (!parsed.pathname.startsWith("/api/kit-packages/") || !parsed.pathname.endsWith(".zip")) {
+    throw new Error("Only Kit Package ZIP URLs can be saved");
+  }
+
+  await new Promise((resolve, reject) => {
+    const req = http.get(parsed, (res) => {
+      if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode || "unknown"}`));
+        return;
+      }
+      const out = createWriteStream(filePath);
+      pipeline(res, out).then(resolve, reject);
+    });
+    req.on("error", reject);
+  }).catch(async (error) => {
+    await rm(filePath, { force: true }).catch(() => {});
+    throw error;
+  });
+}
+
+function installIpcHandlers({ allowedOrigin }) {
   ipcMain.handle("kitstudio:saveJson", async (_event, payload) => {
     const suggestedName = safeText(payload?.suggestedName) || "kitstudio.json";
     const data = payload?.data ?? null;
@@ -206,6 +234,28 @@ function installIpcHandlers() {
     try {
       const jsonText = JSON.stringify(data, null, 2);
       await writeFile(result.filePath, jsonText, "utf8");
+      return { ok: true, filePath: result.filePath };
+    } catch (error) {
+      return { ok: false, canceled: false, error: String(error?.message || error) };
+    }
+  });
+
+  ipcMain.handle("kitstudio:saveUrl", async (_event, payload) => {
+    const suggestedName = safeText(payload?.suggestedName) || "function-kit.zip";
+    const url = safeText(payload?.url);
+
+    const result = await dialog.showSaveDialog({
+      title: "Save Function Kit ZIP",
+      defaultPath: suggestedName,
+      filters: [{ name: "ZIP", extensions: ["zip"] }]
+    });
+
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+
+    try {
+      await saveLocalUrlToFile(url, result.filePath, { allowedOrigin });
       return { ok: true, filePath: result.filePath };
     } catch (error) {
       return { ok: false, canceled: false, error: String(error?.message || error) };
@@ -246,7 +296,7 @@ async function main() {
 
   Menu.setApplicationMenu(null);
   installSecurityGuards({ allowedOrigin });
-  installIpcHandlers();
+  installIpcHandlers({ allowedOrigin });
   await ensureServer({ baseUrl, healthUrl });
 
   createMainWindow({ baseUrl, allowedOrigin });

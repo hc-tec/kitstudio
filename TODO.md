@@ -148,7 +148,7 @@
       - [x] `GET /api/kit-packages/<kitId>.zip`：下载 zip（可缓存/ETag）
       - [x] `GET /api/kit-packages/<kitId>.json`：仅 metadata（含 sha256）
       - [x] 接口规范：`../../../function-kits/KIT_CATALOG_SPEC.md`
-    - [x] UI：提供每个 kit 的 Install URL（可复制；可选二维码），用于手机端粘贴到 Android 下载中心
+    - [x] UI：提供每个 kit 的「下载 ZIP」主操作，得到真实 zip 后传到手机安装；Install URL / Catalog URL 仅保留为同局域网调试备选
     - [ ] 验收：Android（fcitx5-android，含下载中心版本）可通过 URL 安装并打开 kit；Remote Attach 仍可抓包
     - [ ] （可选）发布助手：一键把某个 kit 打成 zip + 生成 store entry（`store-index.json` 所需字段）并创建 PR 到公共商店仓库（对接：`../../../function-kits/store/STORE_PLAN.md`）
 - [ ] 安全与隔离：

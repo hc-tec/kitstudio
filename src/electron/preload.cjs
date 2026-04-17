@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld("__kitstudioElectron__", {
       suggestedName: name,
       data: cloned
     });
+  },
+  saveUrl: async ({ suggestedName, url } = {}) => {
+    const name = typeof suggestedName === "string" ? suggestedName : "function-kit.zip";
+    const targetUrl = typeof url === "string" ? url : "";
+    return await ipcRenderer.invoke("kitstudio:saveUrl", {
+      suggestedName: name,
+      url: targetUrl
+    });
   }
 });
-
